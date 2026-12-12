@@ -1,11 +1,11 @@
 ﻿using RayQueryLab.Graphics;
 using RayQueryLab.Platform;
 using RayQueryLab.UI;
+using RayQueryLab.UI.Controls;
 using System.Diagnostics;
 using System.Numerics;
 using Vortice.Direct3D12;
 using Vortice.Mathematics;
-using RayQueryLab.UI.Controls;
 
 internal static class Program
 {
@@ -25,8 +25,7 @@ internal static class Program
 
         Matrix4x4 groundWorld = Matrix4x4.CreateScale(sceneSize / 10.0f, 1.0f, sceneSize / 10.0f);
 
-
-
+        // Graphics Device
         using GameWindow window = new("DX12 - Ray Query Lab", 1280, 720);
         using GraphicsDevice graphics = new(0);
         using CommandQueue queue = new(graphics.Device);
@@ -45,13 +44,12 @@ internal static class Program
         // Shaders
         byte[] vertexShader = ShaderCompiler.Compile("Triangle.hlsl", "VSMain", "vs_6_6");
         byte[] pixelShader = ShaderCompiler.Compile("Triangle.hlsl", "PSMain", "ps_6_6");
+        byte[] rayQueryShader = ShaderCompiler.Compile("Triangle.hlsl", "PSRayQuery", "ps_6_6");
 
         // Pipelines
         using RootSignature rootSignature = new(graphics.Device);
         using PipelineState pipeline = new(graphics.Device, rootSignature, vertexShader, pixelShader, swapChain.Format);
         using PipelineState shadowPipeline = new(graphics.Device, rootSignature, vertexShader, [], swapChain.Format, depthOnly: true);
-
-        byte[] rayQueryShader = ShaderCompiler.Compile("Triangle.hlsl", "PSRayQuery", "ps_6_6");
         using PipelineState rayPipeline = new(graphics.Device, rootSignature, vertexShader, rayQueryShader, swapChain.Format);
 
         Color4 clearColor = new(0.05f, 0.15f, 0.30f, 1.0f);
@@ -99,8 +97,7 @@ internal static class Program
         using ShadowMap shadowMap = new(graphics.Device, resourceHeap, 2048);
         using GpuProfiler profiler = new(graphics.Device, queue, SwapChain.BufferCount);
 
-
-
+        // Ray Tracing
         using ID3D12Device5 rayDevice = graphics.Device.QueryInterface<ID3D12Device5>();
 
         using BottomLevelAS cubeBLAS = new(rayDevice, vertexBuffer, indexBuffer, 8, 36, 0);
@@ -129,9 +126,6 @@ internal static class Program
         bool[] tlasBuilt = new bool[SwapChain.BufferCount];
         bool shadowMapBuilt = false;
 
-
-
-
         const uint vertexBufferIndex = 0;
 
         vertexBuffer.CreateSRV(graphics.Device, resourceHeap.GetCpuHandle((int)vertexBufferIndex));
@@ -152,10 +146,11 @@ internal static class Program
         // Render Settings
         uint renderMode = 0;
         float wireWidth = 1.5f;
+        bool showScene = false;
 
         Stopwatch timer = Stopwatch.StartNew();
 
-        // Input
+        // Keyboard Input
         window.KeyDown += key =>
         {
             switch (key)
@@ -176,66 +171,110 @@ internal static class Program
             Console.WriteLine($"Key: 0x{key:X} | RenderMode: {renderMode} | WireWidth: {wireWidth:F1}");
         };
 
-
         // UI Renderer
         using var ui = new UIRenderer(graphics.Device, swapChain.Format);
 
-
-        // UI Controls
-
-        UIContainer root = new();
-
-        UIContainer hud = new()
+        // UI Root
+        UIContainer root = new()
         {
-            Position = new Vector2(235, 640),
-            Size = new Vector2(320, 100),
-            BackgroundColor = new Vector4(0.035f, 0.055f, 0.09f, 0.95f),
-            BorderColor = new Vector4(0.94f, 0.81f, 0.51f, 1),
-            BorderThickness = 2,
-            CornerRadius = 14
+            Size = new Vector2(swapChain.Width, swapChain.Height)
         };
 
-        UIProgressBar healthBar = new()
+        // Main Panel
+        UIContainer panel = new()
         {
-            Position = new Vector2(20, 16),
+            Position = (root.Size - new Vector2(460, 360)) * 0.5f,
+            Size = new Vector2(460, 360),
+            BackgroundColor = new Vector4(0.07f, 0.09f, 0.13f, 1),
+            BorderColor = new Vector4(0.25f, 0.30f, 0.38f, 1),
+            BorderThickness = 1.5f,
+            CornerRadius = 16
+        };
+
+        // Button
+        UIButton resetButton = new()
+        {
+            Position = new Vector2(24, 24),
+            Size = new Vector2(412, 44)
+        };
+
+        // CheckBox
+        UICheckBox checkBox = new()
+        {
+            Position = new Vector2(24, 94),
+            IsChecked = true
+        };
+
+        // Toggle Switch
+        UIToggleSwitch toggleSwitch = new()
+        {
+            Position = new Vector2(246, 94),
+            IsChecked = false
+        };
+
+        // Slider
+        UISlider slider = new()
+        {
+            Position = new Vector2(24, 168),
+            Size = new Vector2(412, 36),
             Value = 0.8f
         };
 
+        // Health Bar
+        UIProgressBar healthBar = new()
+        {
+            Position = new Vector2(24, 254),
+            Size = new Vector2(412, 28),
+            Value = slider.Value
+        };
+
+        // Mana Bar
         UIProgressBar manaBar = new()
         {
-            Position = new Vector2(20, 58),
+            Position = new Vector2(24, 304),
+            Size = new Vector2(412, 28),
             Value = 0.65f,
             StartColor = new Vector4(0.25f, 0.75f, 1, 1),
             EndColor = new Vector4(0.02f, 0.15f, 0.5f, 1)
         };
 
-        UIButton button = new()
+        // UI Hierarchy
+        panel.Add(resetButton);
+        panel.Add(checkBox);
+        panel.Add(toggleSwitch);
+        panel.Add(slider);
+        panel.Add(healthBar);
+        panel.Add(manaBar);
+
+        root.Add(panel);
+
+        // UI Events
+        slider.ValueChanged += value => healthBar.Value = value;
+        checkBox.CheckedChanged += value => manaBar.IsVisible = value;
+        toggleSwitch.CheckedChanged += value => showScene = value;
+
+        resetButton.Clicked += () =>
         {
-            Position = new Vector2(950, 190),
-            Size = new Vector2(250, 44)
+            slider.Value = 0.8f;
+            healthBar.Value = slider.Value;
+            manaBar.Value = 0.65f;
+
+            checkBox.IsChecked = true;
+            toggleSwitch.IsChecked = false;
+
+            Console.WriteLine("UI Reset");
         };
 
-        hud.Add(healthBar);
-        hud.Add(manaBar);
-
-        root.Add(hud);
-        root.Add(button);
-
-        bool animateVitals = true;
-
-        button.Clicked += () =>
-        {
-            animateVitals = !animateVitals;
-
-            button.NormalColor = animateVitals ? new Vector4(0.15f, 0.40f, 0.85f, 1) : new Vector4(0.10f, 0.65f, 0.35f, 1);
-
-            Console.WriteLine($"Animate Vitals: {animateVitals}");
-        };
-
+        // UI Input
         UIInput input = new(root);
 
-        window.LeftMouseDown += input.PointerDown;
-        window.LeftMouseUp += input.PointerUp;
+        Vector2 ToUIPosition(Vector2 position)
+        {
+            return new Vector2(position.X * swapChain.Width / Math.Max(window.Width, 1), position.Y * swapChain.Height / Math.Max(window.Height, 1));
+        }
+
+        window.LeftMouseDown += position => input.PointerDown(ToUIPosition(position));
+        window.LeftMouseUp += position => input.PointerUp(ToUIPosition(position));
         window.MouseCaptureLost += input.Cancel;
 
         // Game Loop
@@ -261,16 +300,20 @@ internal static class Program
 
                 float time = animate ? (float)timer.Elapsed.TotalSeconds : 0.0f;
 
-                // Update objects
-                for (int i = 0; i < worlds.Length; i++)
+                // Update Scene
+                if (showScene)
                 {
-                    float x = (i % columns - (columns - 1) * 0.5f) * spacing;
-                    float z = (i / columns - (rows - 1) * 0.5f) * spacing;
-                    float rotation = time * (i % 2 == 0 ? 1.0f : -0.7f) + i * 0.13f;
+                    for (int i = 0; i < worlds.Length; i++)
+                    {
+                        float x = (i % columns - (columns - 1) * 0.5f) * spacing;
+                        float z = (i / columns - (rows - 1) * 0.5f) * spacing;
+                        float rotation = time * (i % 2 == 0 ? 1.0f : -0.7f) + i * 0.13f;
 
-                    worlds[i] = Matrix4x4.CreateRotationY(rotation) * Matrix4x4.CreateTranslation(x, 0.5f, z);
+                        worlds[i] = Matrix4x4.CreateRotationY(rotation) * Matrix4x4.CreateTranslation(x, 0.5f, z);
+                    }
                 }
 
+                // Begin Frame
                 commands.Begin();
 
                 profiler.Timestamp(commands, frameIndex, 0);
@@ -279,14 +322,14 @@ internal static class Program
                 commands.SetIndexBuffer(indexBuffer);
 
                 // TLAS Pass
-                if (renderMode == 7 && (animate || !tlasBuilt[frameIndex]))
+                if (showScene && renderMode == 7 && (animate || !tlasBuilt[frameIndex]))
                 {
                     tlas.Build(commands, cubeBLAS, groundBLAS, worlds, groundWorld);
                     tlasBuilt[frameIndex] = true;
                 }
 
                 // Shadow Map Pass
-                if (renderMode == 6 && (animate || !shadowMapBuilt))
+                if (showScene && renderMode == 6 && (animate || !shadowMapBuilt))
                 {
                     shadowMap.BeginWrite(commands);
 
@@ -309,164 +352,40 @@ internal static class Program
                 // Main Pass
                 commands.BeginRenderTarget(backBuffer);
 
-                commands.SetRenderTarget(swapChain.CurrentRTV, depthBuffer.View);
+                commands.SetRenderTarget(swapChain.CurrentRTV);
                 commands.ClearRenderTarget(swapChain.CurrentRTV, clearColor);
-                commands.ClearDepth(depthBuffer.View);
-
-                commands.SetPipeline(renderMode == 7 ? rayPipeline : pipeline, rootSignature);
-                commands.SetRenderSettings(renderMode, wireWidth, ShadowMap.DescriptorIndex, tlas.DescriptorIndex);
-                commands.SetGeometry(vertexBufferIndex);
                 commands.SetViewport(swapChain.Width, swapChain.Height);
-                commands.SetViewProjection(viewProjection);
-                commands.SetLightViewProjection(lightViewProjection);
 
-                DrawScene(commands, worlds, groundWorld);
+                // Scene Pass
+                if (showScene)
+                {
+                    commands.SetRenderTarget(swapChain.CurrentRTV, depthBuffer.View);
+                    commands.ClearDepth(depthBuffer.View);
 
+                    commands.SetPipeline(renderMode == 7 ? rayPipeline : pipeline, rootSignature);
+                    commands.SetRenderSettings(renderMode, wireWidth, ShadowMap.DescriptorIndex, tlas.DescriptorIndex);
+                    commands.SetGeometry(vertexBufferIndex);
+                    commands.SetViewProjection(viewProjection);
+                    commands.SetLightViewProjection(lightViewProjection);
 
+                    DrawScene(commands, worlds, groundWorld);
+                }
 
+                // UI Pass
                 commands.SetRenderTarget(swapChain.CurrentRTV);
                 commands.SetViewport(swapChain.Width, swapChain.Height);
 
-
                 Vector2 viewportSize = new(swapChain.Width, swapChain.Height);
 
+                input.Move(window.TryGetMousePosition(out Vector2 mousePosition, input.HasCapture) ? ToUIPosition(mousePosition) : null);
+
                 ui.Begin(frameIndex, viewportSize);
-
-                Vector4 goldLight = new(0.94f, 0.81f, 0.51f, 1);
-                Vector4 goldDark = new(0.41f, 0.25f, 0.10f, 1);
-                Vector4 blueLight = new(0.2f, 0.65f, 1, 1);
-                Vector4 blueDark = new(0.03f, 0.08f, 0.3f, 1);
-                Vector4 greenLight = new(0.3f, 0.8f, 0.6f, 1);
-                Vector4 greenDark = new(0.02f, 0.2f, 0.15f, 1);
-                Vector4 purpleLight = new(0.7f, 0.35f, 0.9f, 1);
-                Vector4 purpleDark = new(0.15f, 0.03f, 0.25f, 1);
-
-                UIShadow goldShadow = new(new Vector4(0, 0, 0, 0.7f), new Vector2(0, 12), 14, 3);
-                UIShadow blueShadow = new(new Vector4(0, 0, 0, 0.8f), new Vector2(8, 12), 20, 2);
-                UIShadow greenShadow = new(new Vector4(0, 0, 0, 0.6f), new Vector2(0, 16), 24, 4);
-                UIShadow purpleShadow = new(new Vector4(0.5f, 0.1f, 0.9f, 0.6f), Vector2.Zero, 24, 6);
-
-                ui.DrawLinearGradient(new(50, 50), new(250, 120), goldLight, goldDark, Vector2.UnitY, new Vector4(16), goldLight, 2, goldShadow);
-
-                ui.DrawRadialGradient(new(350, 50), new(250, 120), blueLight, blueDark, new Vector4(20), shadow: blueShadow);
-
-                ui.DrawLinearGradient(new(650, 50), new(250, 120), greenLight, greenDark, Vector2.One, new Vector4(32, 0, 32, 0), shadow: greenShadow);
-
-                ui.DrawRadialGradient(new(950, 50), new(250, 120), purpleLight, purpleDark, new Vector4(60), shadow: purpleShadow);
-                // Clipping test: a scrolling list inside a fixed rectangular viewport.
-                Vector2 panelPosition = new(50, 230);
-                Vector2 panelSize = new(400, 340);
-                Vector2 clipPosition = panelPosition + new Vector2(16, 58);
-                Vector2 clipSize = new(panelSize.X - 32, panelSize.Y - 74);
-                Vector4 panelColor = new(0.035f, 0.055f, 0.09f, 0.95f);
-
-                ui.DrawRoundedRectangle(panelPosition, panelSize, panelColor, 16);
-                ui.DrawLinearGradient(panelPosition, new Vector2(panelSize.X, 44), goldLight, goldDark, Vector2.UnitY, new Vector4(16, 16, 0, 0));
-
-                // Only the list items and their shadows use this clipping rectangle.
-                //ui.SetClipRect(clipPosition, clipSize);
-                ui.PushClipRect(clipPosition, clipSize);
-
-                float scrollOffset = 75.0f + 70.0f * MathF.Sin(time * 1.2f);
-
-                for (int i = 0; i < 7; i++)
-                {
-                    Vector2 itemPosition = clipPosition + new Vector2(4, i * 64 - scrollOffset);
-                    Vector4 itemStart = i % 2 == 0 ? blueLight : greenLight;
-                    Vector4 itemEnd = i % 2 == 0 ? blueDark : greenDark;
-                    ui.DrawLinearGradient(itemPosition, new Vector2(clipSize.X - 8, 52), itemStart, itemEnd, Vector2.UnitY, new Vector4(10), goldLight, 1, blueShadow);
-                }
-
-                // Restore the viewport clip before drawing the panel border and other UI.
-                //ui.ResetClipRect();
-                ui.PopClipRect();
-                ui.DrawBorder(panelPosition, panelSize, goldLight, 2, 16);
-                ui.DrawBorder(clipPosition, clipSize, new Vector4(1, 1, 1, 0.5f), 1);
-                ui.DrawCircle(new Vector2(500, 270), 25, goldLight);
-
-
-                // new test 
-
-                // Nested Clipping Test
-                Vector2 parentPosition = new(570, 250);
-                Vector2 parentSize = new(280, 200);
-
-                Vector2 childPosition = new(730, 330);
-                Vector2 childSize = new(190, 170);
-
-                ui.DrawRoundedRectangle(parentPosition, parentSize, panelColor, 12);
-
-                ui.PushClipRect(parentPosition, parentSize);
-
-                ui.DrawLinearGradient(new(582, 262), new(250, 48), goldLight, goldDark, Vector2.UnitY, new Vector4(8));
-
-                ui.PushClipRect(childPosition, childSize);
-
-                ui.DrawRadialGradient(new(680, 300), new(290, 240), purpleLight, purpleDark, new Vector4(14), shadow: purpleShadow);
-
-                ui.PopClipRect();
-
-                ui.DrawRoundedRectangle(new(590, 400), new(100, 36), greenLight, 8);
-
-                ui.PopClipRect();
-
-                ui.DrawBorder(parentPosition, parentSize, goldLight, 2);
-                ui.DrawBorder(childPosition, childSize, new Vector4(1, 1, 1, 0.65f), 2);
-
-
-
-
-                // Inner Shadow Test
-                UIShadow insetShadow = new(new Vector4(0, 0, 0, 0.85f), new Vector2(0, 10), 12, 3);
-                UIShadow insetGlow = new(new Vector4(0.3f, 0.1f, 1, 0.9f), Vector2.Zero, 18, 4);
-
-                // Normal Button
-                ui.DrawLinearGradient(new(950, 250), new(250, 100), goldLight, goldDark, Vector2.UnitY, new Vector4(16), goldLight, 2, goldShadow);
-
-                // Pressed Button
-                ui.DrawLinearGradient(new(950, 380), new(250, 100), goldLight, goldDark, Vector2.UnitY, new Vector4(16), goldLight, 2, innerShadow: insetShadow);
-
-                // Inner Glow
-                ui.DrawRoundedRectangle(new(950, 510), new(250, 100), purpleDark, 20, purpleLight, 2, innerShadow: insetGlow);
-
-
-
-
-
-                // Angular Gradient Test
-                float angularRotation = time * 0.9f % MathF.Tau;
-
-                // Static Angular Gradient
-                ui.DrawAngularGradient(new(480, 540), new(150, 150), goldLight, goldDark, 0, new Vector4(75), goldLight, 2, goldShadow);
-
-                // Animated Angular Gradient
-                ui.DrawAngularGradient(new(660, 540), new(150, 150), blueLight, blueDark, angularRotation, new Vector4(75), blueLight, 2, blueShadow);
-
-                // Angular Gradient with Inner Shadow
-                ui.DrawAngularGradient(new(830, 550), new(100, 120), purpleLight, purpleDark, MathF.PI / 4, new Vector4(16), purpleLight, 2, innerShadow: insetShadow);
-
-
-
-
-                // First UI Controls
-                // Retained Mode UI
-                if (animateVitals)
-                {
-                    healthBar.Value = 0.5f + MathF.Sin(time * 1.4f) * 0.45f;
-                    manaBar.Value = 0.65f + MathF.Cos(time) * 0.25f;
-                }
-
-                hud.Transform = Matrix4x4.CreateTranslation(-160, -50, 0) * Matrix4x4.CreateRotationY(MathF.Sin(time) * 0.65f) * Matrix4x4.CreateRotationZ(MathF.Sin(time * 0.7f) * 0.06f);
-
-                input.Move(window.TryGetMousePosition(out Vector2 mousePosition) ? mousePosition : null);
 
                 root.Render(ui);
 
                 ui.End(commands);
 
-
-
-
+                // End Frame
                 commands.EndRenderTarget(backBuffer);
 
                 profiler.Timestamp(commands, frameIndex, 2);

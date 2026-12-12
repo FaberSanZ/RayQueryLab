@@ -174,7 +174,7 @@ public sealed unsafe class GameWindow : IDisposable
         return new Vector2(unchecked((short)(nuint)lParam), unchecked((short)((nuint)lParam >> 16)));
     }
 
-    public bool TryGetMousePosition(out Vector2 position)
+    public bool TryGetMousePosition(out Vector2 position, bool allowOutside = false)
     {
         position = default;
 
@@ -185,7 +185,7 @@ public sealed unsafe class GameWindow : IDisposable
 
         position = new Vector2(point.X, point.Y);
 
-        return point.X >= 0 && point.Y >= 0 && point.X < Width && point.Y < Height;
+        return allowOutside || (point.X >= 0 && point.Y >= 0 && point.X < Width && point.Y < Height);
     }
 
     public void Dispose()

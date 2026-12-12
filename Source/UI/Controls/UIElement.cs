@@ -41,21 +41,31 @@ public abstract class UIElement
 
     protected abstract void Draw(UIRenderer renderer);
 
-    public bool ContainsPoint(Vector2 screenPosition)
+    public bool TryScreenToLocal(Vector2 screenPosition, out Vector2 localPosition)
     {
-        Matrix4x4 world = WorldMatrix;
+        localPosition = default;
 
+        Matrix4x4 world = WorldMatrix;
         float determinant = world.M11 * world.M22 - world.M12 * world.M21;
 
-        if (MathF.Abs(determinant) < 0.00001f) return false;
+        if (!float.IsFinite(determinant) || MathF.Abs(determinant) < 0.00001f)
+            return false;
 
         float x = screenPosition.X - world.M41;
         float y = screenPosition.Y - world.M42;
 
-        float localX = (x * world.M22 - y * world.M21) / determinant;
-        float localY = (y * world.M11 - x * world.M12) / determinant;
+        localPosition.X = (x * world.M22 - y * world.M21) / determinant;
+        localPosition.Y = (y * world.M11 - x * world.M12) / determinant;
 
-        return localX >= 0 && localY >= 0 && localX < Size.X && localY < Size.Y;
+        return float.IsFinite(localPosition.X) && float.IsFinite(localPosition.Y);
+    }
+
+    public bool ContainsPoint(Vector2 screenPosition)
+    {
+        if (!TryScreenToLocal(screenPosition, out Vector2 local))
+            return false;
+
+        return local.X >= 0 && local.Y >= 0 && local.X < Size.X && local.Y < Size.Y;
     }
 
     internal virtual UIElement? HitTest(Vector2 screenPosition)
@@ -64,4 +74,6 @@ public abstract class UIElement
     }
 
     internal virtual void OnClick() { }
+    internal virtual void OnPointerDown(Vector2 position) { }
+    internal virtual void OnPointerMove(Vector2 position) { }
 }
