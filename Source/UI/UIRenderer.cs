@@ -1,0 +1,212 @@
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+using RayQueryLab.Graphics;
+using Vortice.Direct3D;
+using Vortice.Direct3D12;
+using Vortice.DXGI;
+
+namespace RayQueryLab.UI;
+
+[StructLayout(LayoutKind.Sequential)]
+public struct UIInstance
+{
+    public Vector2 Position;
+    public Vector2 Size;
+    public Vector4 Color;
+    public Vector4 BorderColor;
+    public Vector4 CornerRadius;
+    public float BorderThickness;
+    public Vector4 GradientColor;
+    public Vector2 GradientDirection;
+    public UIGradientType GradientType;
+    public Vector4 ShadowColor;
+    public Vector2 ShadowOffset;
+    public float ShadowBlur;
+    public float ShadowSpread;
+    public Vector4 ClipRect;
+}
+
+public enum UIGradientType : uint
+{
+    Linear = 0,
+    Radial = 1
+}
+
+public readonly record struct UIShadow(Vector4 Color, Vector2 Offset, float Blur, float Spread = 0);
+
+public sealed class UIRenderer : IDisposable
+{
+    private const int MaxInstances = 8192;
+
+    private readonly ID3D12RootSignature _rootSignature;
+    private readonly ID3D12PipelineState _pipeline;
+    private readonly ID3D12Resource[] _buffers;
+    private readonly UIInstance[] _instances = new UIInstance[MaxInstances];
+
+    private int _count;
+    private int _frameIndex;
+    private Vector4 _viewport;
+    private Vector4 _clipRect;
+
+    public int InstanceCount => _count;
+
+    public UIRenderer(ID3D12Device device, Format format, int frameCount = 3)
+    {
+        RootSignatureDescription1 rootDescription = new()
+        {
+            Flags = RootSignatureFlags.None,
+            Parameters =
+            [
+                new RootParameter1(new RootConstants(0, 0, 4), ShaderVisibility.Vertex),
+                new RootParameter1(RootParameterType.ShaderResourceView, new RootDescriptor1(0, 0, RootDescriptorFlags.DataVolatile), ShaderVisibility.Vertex)
+            ],
+            StaticSamplers = []
+        };
+
+        _rootSignature = device.CreateRootSignature(rootDescription);
+        _rootSignature.Name = "UI Root Signature";
+
+        var depthStencil = DepthStencilDescription.Default;
+        depthStencil.DepthEnable = false;
+        depthStencil.DepthWriteMask = DepthWriteMask.Zero;
+        depthStencil.StencilEnable = false;
+
+        GraphicsPipelineStateDescription description = new()
+        {
+            RootSignature = _rootSignature,
+            VertexShader = ShaderCompiler.Compile("UI.hlsl", "VSMain", "vs_6_6"),
+            PixelShader = ShaderCompiler.Compile("UI.hlsl", "PSMain", "ps_6_6"),
+            RasterizerState = RasterizerDescription.CullNone,
+            BlendState = BlendDescription.AlphaBlend,
+            DepthStencilState = depthStencil,
+            PrimitiveTopologyType = PrimitiveTopologyType.Triangle,
+            SampleMask = uint.MaxValue,
+            SampleDescription = new SampleDescription(1, 0),
+            RenderTargetFormats = [format],
+            DepthStencilFormat = Format.Unknown
+        };
+
+        _pipeline = device.CreateGraphicsPipelineState(description);
+        _pipeline.Name = "UI Pipeline";
+
+        ulong bufferSize = (ulong)(MaxInstances * Marshal.SizeOf<UIInstance>());
+        _buffers = new ID3D12Resource[frameCount];
+
+        for (int i = 0; i < frameCount; i++)
+        {
+            _buffers[i] = device.CreateCommittedResource(HeapType.Upload, ResourceDescription.Buffer(bufferSize), ResourceStates.GenericRead);
+            _buffers[i].Name = $"UI Instance Buffer [{i}]";
+        }
+    }
+
+    public void Begin(int frameIndex, Vector2 viewportSize)
+    {
+        _frameIndex = frameIndex;
+        _viewport = new Vector4(viewportSize, 0, 0);
+        _count = 0;
+        ResetClipRect();
+    }
+
+    // ClipRect stores screen-space left, top, right and bottom (exclusive).
+    // The current rectangle is copied into each new instance, not applied retroactively.
+    public void SetClipRect(Vector2 position, Vector2 size)
+    {
+        Vector2 viewport = new(_viewport.X, _viewport.Y);
+        Vector2 min = Vector2.Clamp(position, Vector2.Zero, viewport);
+        Vector2 max = Vector2.Clamp(position + Vector2.Max(size, Vector2.Zero), Vector2.Zero, viewport);
+        _clipRect = new Vector4(min.X, min.Y, max.X, max.Y);
+    }
+
+    public void ResetClipRect()
+    {
+        _clipRect = new Vector4(0, 0, _viewport.X, _viewport.Y);
+    }
+
+    public void DrawRectangle(Vector2 position, Vector2 size, Vector4 color)
+    {
+        DrawRoundedRectangle(position, size, color, 0.0f);
+    }
+
+    public void DrawRoundedRectangle(Vector2 position, Vector2 size, Vector4 color, float radius, Vector4 borderColor = default, float borderThickness = 0)
+    {
+        DrawRoundedRectangle(position, size, color, new Vector4(radius), borderColor, borderThickness);
+    }
+
+    public void DrawRoundedRectangle(Vector2 position, Vector2 size, Vector4 color, Vector4 cornerRadius, Vector4 borderColor = default, float borderThickness = 0)
+    {
+        DrawLinearGradient(position, size, color, color, Vector2.UnitY, cornerRadius, borderColor, borderThickness);
+    }
+
+    public void DrawLinearGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default)
+    {
+        DrawGradient(position, size, startColor, endColor, direction, UIGradientType.Linear, cornerRadius, borderColor, borderThickness, shadow);
+    }
+
+    public void DrawRadialGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default)
+    {
+        DrawGradient(position, size, startColor, endColor, Vector2.Zero, UIGradientType.Radial, cornerRadius, borderColor, borderThickness, shadow);
+    }
+
+    private void DrawGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, UIGradientType gradientType, Vector4 cornerRadius, Vector4 borderColor, float borderThickness, UIShadow shadow)
+    {
+        if (size.X <= 0 || size.Y <= 0) return;
+        if (_count >= MaxInstances) throw new InvalidOperationException("UI instance capacity exceeded.");
+
+        _instances[_count++] = new UIInstance
+        {
+            Position = position,
+            Size = size,
+            Color = startColor,
+            BorderColor = borderColor,
+            CornerRadius = cornerRadius,
+            BorderThickness = borderThickness,
+            GradientColor = endColor,
+            GradientDirection = direction,
+            GradientType = gradientType,
+            ShadowColor = shadow.Color,
+            ShadowOffset = shadow.Offset,
+            ShadowBlur = MathF.Max(shadow.Blur, 0),
+            ShadowSpread = MathF.Max(shadow.Spread, 0),
+            ClipRect = _clipRect
+        };
+    }
+
+    public void DrawBorder(Vector2 position, Vector2 size, Vector4 color, float thickness, float radius = 0)
+    {
+        DrawRoundedRectangle(position, size, Vector4.Zero, radius, color, thickness);
+    }
+
+    public void DrawBorder(Vector2 position, Vector2 size, Vector4 color, float thickness, Vector4 cornerRadius)
+    {
+        DrawRoundedRectangle(position, size, Vector4.Zero, cornerRadius, color, thickness);
+    }
+
+    public void DrawCircle(Vector2 center, float radius, Vector4 color)
+    {
+        DrawRoundedRectangle(center - new Vector2(radius), new Vector2(radius * 2), color, radius);
+    }
+
+    public void End(CommandBuffer cmd)
+    {
+        if (_count == 0) return;
+
+        ID3D12Resource buffer = _buffers[_frameIndex];
+        buffer.SetData<UIInstance>(_instances.AsSpan(0, _count));
+
+        cmd.Handle.SetGraphicsRootSignature(_rootSignature);
+        cmd.Handle.SetPipelineState(_pipeline);
+        cmd.Handle.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        cmd.Handle.SetGraphicsRoot32BitConstants(0, ref _viewport, 0);
+        cmd.Handle.SetGraphicsRootShaderResourceView(1, buffer.GPUVirtualAddress);
+        cmd.Handle.DrawInstanced(6, (uint)_count, 0, 0);
+    }
+
+    public void Dispose()
+    {
+        foreach (var buffer in _buffers)
+            buffer.Dispose();
+
+        _pipeline.Dispose();
+        _rootSignature.Dispose();
+    }
+}

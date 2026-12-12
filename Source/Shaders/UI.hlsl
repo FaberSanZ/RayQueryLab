@@ -1,0 +1,156 @@
+struct UIInstance
+{
+    float2 Position;
+    float2 Size;
+    float4 Color;
+    float4 BorderColor;
+    float4 CornerRadius;
+    float BorderThickness;
+    float4 GradientColor;
+    float2 GradientDirection;
+    uint GradientType;
+    float4 ShadowColor;
+    float2 ShadowOffset;
+    float ShadowBlur;
+    float ShadowSpread;
+};
+
+StructuredBuffer<UIInstance> Instances : register(t0);
+
+cbuffer UIConstants : register(b0)
+{
+    float4 Viewport;
+};
+
+static const float2 Vertices[6] =
+{
+    float2(0, 0),
+    float2(1, 0),
+    float2(0, 1),
+    float2(0, 1),
+    float2(1, 0),
+    float2(1, 1)
+};
+
+struct VSOutput
+{
+    float4 Position : SV_Position;
+    float2 LocalPosition : TEXCOORD0;
+    nointerpolation float2 HalfSize : TEXCOORD1;
+    nointerpolation float4 CornerRadius : TEXCOORD2;
+    nointerpolation float BorderThickness : TEXCOORD3;
+    nointerpolation float4 Color : COLOR0;
+    nointerpolation float4 BorderColor : COLOR1;
+    nointerpolation float4 GradientColor : COLOR2;
+    nointerpolation float2 GradientDirection : TEXCOORD4;
+    nointerpolation uint GradientType : TEXCOORD5;
+    nointerpolation float4 ShadowColor : COLOR3;
+    nointerpolation float2 ShadowOffset : TEXCOORD6;
+    nointerpolation float ShadowBlur : TEXCOORD7;
+    nointerpolation float ShadowSpread : TEXCOORD8;
+};
+
+VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
+{
+    UIInstance instance = Instances[instanceID];
+
+    float2 halfSize = instance.Size * 0.5;
+    float2 padding = 1.0;
+
+    if (instance.ShadowColor.a > 0.0)
+        padding += abs(instance.ShadowOffset) + instance.ShadowBlur + instance.ShadowSpread;
+
+    float2 localPosition = (Vertices[vertexID] * 2.0 - 1.0) * (halfSize + padding);
+    float2 position = instance.Position + halfSize + localPosition;
+    float maxRadius = min(halfSize.x, halfSize.y);
+
+    float2 ndc = position / Viewport.xy * 2.0 - 1.0;
+    ndc.y = -ndc.y;
+
+    VSOutput output;
+    output.Position = float4(ndc, 0.0, 1.0);
+    output.LocalPosition = localPosition;
+    output.HalfSize = halfSize;
+    output.CornerRadius = clamp(instance.CornerRadius, 0.0, maxRadius);
+    output.BorderThickness = clamp(instance.BorderThickness, 0.0, maxRadius);
+    output.Color = instance.Color;
+    output.BorderColor = instance.BorderColor;
+    output.GradientColor = instance.GradientColor;
+    output.GradientDirection = instance.GradientDirection;
+    output.GradientType = instance.GradientType;
+    output.ShadowColor = instance.ShadowColor;
+    output.ShadowOffset = instance.ShadowOffset;
+    output.ShadowBlur = instance.ShadowBlur;
+    output.ShadowSpread = instance.ShadowSpread;
+
+    return output;
+}
+
+float SDRectangle(float2 position, float2 halfSize, float4 cornerRadius)
+{
+    float2 radii = position.y < 0.0 ? cornerRadius.xy : cornerRadius.wz;
+    float radius = position.x < 0.0 ? radii.x : radii.y;
+
+    float2 q = abs(position) - halfSize + radius;
+
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+float LinearGradient(float2 position, float2 halfSize, float2 direction)
+{
+    float projection = dot(position, direction);
+    float extent = dot(halfSize, abs(direction));
+
+    return saturate(0.5 + 0.5 * projection / max(extent, 0.0001));
+}
+
+float RadialGradient(float2 position, float2 halfSize)
+{
+    float2 normalized = position / max(halfSize, 0.0001);
+
+    return saturate(length(normalized));
+}
+
+float4 SoftShadow(VSOutput input)
+{
+    float2 position = input.LocalPosition - input.ShadowOffset;
+    float distance = SDRectangle(position, input.HalfSize, input.CornerRadius) - input.ShadowSpread;
+    float softness = max(input.ShadowBlur, 0.5);
+    float coverage = 1.0 - smoothstep(-softness, softness, distance);
+    float alpha = input.ShadowColor.a * coverage;
+
+    return float4(input.ShadowColor.rgb * alpha, alpha);
+}
+
+float4 PSMain(VSOutput input) : SV_Target
+{
+    float distance = SDRectangle(input.LocalPosition, input.HalfSize, input.CornerRadius);
+    float aa = max(fwidth(distance), 0.0001);
+
+    float outerCoverage = saturate(0.5 - distance / aa);
+    float innerCoverage = saturate(0.5 - (distance + input.BorderThickness) / aa);
+
+    if (input.BorderThickness >= min(input.HalfSize.x, input.HalfSize.y))
+        innerCoverage = 0.0;
+
+    float borderCoverage = outerCoverage - innerCoverage;
+
+    float t = input.GradientType == 1
+        ? RadialGradient(input.LocalPosition, input.HalfSize)
+        : LinearGradient(input.LocalPosition, input.HalfSize, input.GradientDirection);
+
+    float4 startColor = float4(input.Color.rgb * input.Color.a, input.Color.a);
+    float4 endColor = float4(input.GradientColor.rgb * input.GradientColor.a, input.GradientColor.a);
+
+    float4 fill = lerp(startColor, endColor, t) * innerCoverage;
+    float4 border = float4(input.BorderColor.rgb * input.BorderColor.a, input.BorderColor.a) * borderCoverage;
+
+    float4 shape = fill + border;
+
+    if (input.ShadowColor.a <= 0.0)
+        return shape;
+
+    float4 shadow = SoftShadow(input);
+
+    return shape + shadow * (1.0 - shape.a);
+}
