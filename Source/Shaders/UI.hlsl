@@ -126,6 +126,18 @@ float RadialGradient(float2 position, float2 halfSize)
     return saturate(length(normalized));
 }
 
+float AngularGradient(float2 position, float startAngleRadians)
+{
+    const float INV_TWO_PI = 0.15915494309189535;
+
+    if (all(position == 0.0))
+        return 0.0;
+
+    float angle = atan2(position.x, -position.y);
+
+    return frac((angle - startAngleRadians) * INV_TWO_PI);
+}
+
 float4 SoftShadow(VSOutput input)
 {
     float2 position = input.LocalPosition - input.ShadowOffset;
@@ -164,9 +176,22 @@ float4 PSMain(VSOutput input) : SV_Target
 
     float borderCoverage = outerCoverage - innerCoverage;
 
-    float t = input.GradientType == 1
-        ? RadialGradient(input.LocalPosition, input.HalfSize)
-        : LinearGradient(input.LocalPosition, input.HalfSize, input.GradientDirection);
+    float t;
+
+    switch (input.GradientType)
+    {
+        case 1:
+            t = RadialGradient(input.LocalPosition, input.HalfSize);
+            break;
+
+        case 2:
+            t = AngularGradient(input.LocalPosition, input.GradientDirection.x);
+            break;
+
+        default:
+            t = LinearGradient(input.LocalPosition, input.HalfSize, input.GradientDirection);
+            break;
+    }
 
     float4 startColor = float4(input.Color.rgb * input.Color.a, input.Color.a);
     float4 endColor = float4(input.GradientColor.rgb * input.GradientColor.a, input.GradientColor.a);

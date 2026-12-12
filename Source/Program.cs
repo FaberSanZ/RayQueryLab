@@ -369,6 +369,22 @@ internal static class Program
                 // Inner Glow
                 ui.DrawRoundedRectangle(new(950, 510), new(250, 100), purpleDark, 20, purpleLight, 2, innerShadow: insetGlow);
 
+
+
+
+
+                // Angular Gradient Test
+                float angularRotation = time * 0.9f % MathF.Tau;
+
+                // Static Angular Gradient
+                ui.DrawAngularGradient(new(480, 540), new(150, 150), goldLight, goldDark, 0, new Vector4(75), goldLight, 2, goldShadow);
+
+                // Animated Angular Gradient
+                ui.DrawAngularGradient(new(660, 540), new(150, 150), blueLight, blueDark, angularRotation, new Vector4(75), blueLight, 2, blueShadow);
+
+                // Angular Gradient with Inner Shadow
+                ui.DrawAngularGradient(new(830, 550), new(100, 120), purpleLight, purpleDark, MathF.PI / 4, new Vector4(16), purpleLight, 2, innerShadow: insetShadow);
+
                 ui.End(commands);
 
 

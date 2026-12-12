@@ -34,7 +34,8 @@ public struct UIInstance
 public enum UIGradientType : uint
 {
     Linear = 0,
-    Radial = 1
+    Radial = 1,
+    Angular = 2
 }
 
 public readonly record struct UIShadow(Vector4 Color, Vector2 Offset, float Blur, float Spread = 0);
@@ -178,6 +179,11 @@ public sealed class UIRenderer : IDisposable
     public void DrawRadialGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default, UIShadow innerShadow = default)
     {
         DrawGradient(position, size, startColor, endColor, Vector2.Zero, UIGradientType.Radial, cornerRadius, borderColor, borderThickness, shadow, innerShadow);
+    }
+
+    public void DrawAngularGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, float startAngleRadians = 0, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default, UIShadow innerShadow = default)
+    {
+        DrawGradient(position, size, startColor, endColor, new Vector2(startAngleRadians, 0), UIGradientType.Angular, cornerRadius, borderColor, borderThickness, shadow, innerShadow);
     }
 
     private void DrawGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, UIGradientType gradientType, Vector4 cornerRadius, Vector4 borderColor, float borderThickness, UIShadow shadow, UIShadow innerShadow)
