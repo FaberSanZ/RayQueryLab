@@ -37,6 +37,7 @@ public readonly record struct UIShadow(Vector4 Color, Vector2 Offset, float Blur
 public sealed class UIRenderer : IDisposable
 {
     private const int MaxInstances = 8192;
+    private const int MaxClipDepth = 64;
 
     private readonly ID3D12RootSignature _rootSignature;
     private readonly ID3D12PipelineState _pipeline;
@@ -47,6 +48,9 @@ public sealed class UIRenderer : IDisposable
     private int _frameIndex;
     private Vector4 _viewport;
     private Vector4 _clipRect;
+
+    private readonly Vector4[] _clipStack = new Vector4[MaxClipDepth];
+    private int _clipDepth;
 
     public int InstanceCount => _count;
 
@@ -111,15 +115,39 @@ public sealed class UIRenderer : IDisposable
     // The current rectangle is copied into each new instance, not applied retroactively.
     public void SetClipRect(Vector2 position, Vector2 size)
     {
-        Vector2 viewport = new(_viewport.X, _viewport.Y);
-        Vector2 min = Vector2.Clamp(position, Vector2.Zero, viewport);
-        Vector2 max = Vector2.Clamp(position + Vector2.Max(size, Vector2.Zero), Vector2.Zero, viewport);
+        Vector4 parent = _clipDepth > 0 ? _clipStack[_clipDepth - 1] : new Vector4(0, 0, _viewport.X, _viewport.Y);
+
+        Vector2 parentMin = new(parent.X, parent.Y);
+        Vector2 parentMax = new(parent.Z, parent.W);
+
+        Vector2 min = Vector2.Clamp(position, parentMin, parentMax);
+        Vector2 max = Vector2.Clamp(position + Vector2.Max(size, Vector2.Zero), parentMin, parentMax);
+
         _clipRect = new Vector4(min.X, min.Y, max.X, max.Y);
     }
 
     public void ResetClipRect()
     {
+        _clipDepth = 0;
         _clipRect = new Vector4(0, 0, _viewport.X, _viewport.Y);
+    }
+
+    public void PushClipRect(Vector2 position, Vector2 size)
+    {
+        if (_clipDepth >= MaxClipDepth)
+            throw new InvalidOperationException("UI clip stack overflow.");
+
+        _clipStack[_clipDepth++] = _clipRect;
+
+        SetClipRect(position, size);
+    }
+
+    public void PopClipRect()
+    {
+        if (_clipDepth == 0)
+            throw new InvalidOperationException("UI clip stack underflow.");
+
+        _clipRect = _clipStack[--_clipDepth];
     }
 
     public void DrawRectangle(Vector2 position, Vector2 size, Vector4 color)
@@ -149,8 +177,14 @@ public sealed class UIRenderer : IDisposable
 
     private void DrawGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, UIGradientType gradientType, Vector4 cornerRadius, Vector4 borderColor, float borderThickness, UIShadow shadow)
     {
-        if (size.X <= 0 || size.Y <= 0) return;
-        if (_count >= MaxInstances) throw new InvalidOperationException("UI instance capacity exceeded.");
+        if (size.X <= 0 || size.Y <= 0) 
+            return;
+
+        if (_clipRect.X >= _clipRect.Z || _clipRect.Y >= _clipRect.W) 
+            return;
+
+        if (_count >= MaxInstances) 
+            throw new InvalidOperationException("UI instance capacity exceeded.");
 
         _instances[_count++] = new UIInstance
         {

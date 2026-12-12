@@ -304,7 +304,8 @@ internal static class Program
                 ui.DrawLinearGradient(panelPosition, new Vector2(panelSize.X, 44), goldLight, goldDark, Vector2.UnitY, new Vector4(16, 16, 0, 0));
 
                 // Only the list items and their shadows use this clipping rectangle.
-                ui.SetClipRect(clipPosition, clipSize);
+                //ui.SetClipRect(clipPosition, clipSize);
+                ui.PushClipRect(clipPosition, clipSize);
 
                 float scrollOffset = 75.0f + 70.0f * MathF.Sin(time * 1.2f);
 
@@ -317,10 +318,40 @@ internal static class Program
                 }
 
                 // Restore the viewport clip before drawing the panel border and other UI.
-                ui.ResetClipRect();
+                //ui.ResetClipRect();
+                ui.PopClipRect();
                 ui.DrawBorder(panelPosition, panelSize, goldLight, 2, 16);
                 ui.DrawBorder(clipPosition, clipSize, new Vector4(1, 1, 1, 0.5f), 1);
                 ui.DrawCircle(new Vector2(500, 270), 25, goldLight);
+
+
+                // new test 
+
+                // Nested Clipping Test
+                Vector2 parentPosition = new(570, 250);
+                Vector2 parentSize = new(280, 200);
+
+                Vector2 childPosition = new(730, 330);
+                Vector2 childSize = new(190, 170);
+
+                ui.DrawRoundedRectangle(parentPosition, parentSize, panelColor, 12);
+
+                ui.PushClipRect(parentPosition, parentSize);
+
+                ui.DrawLinearGradient(new(582, 262), new(250, 48), goldLight, goldDark, Vector2.UnitY, new Vector4(8));
+
+                ui.PushClipRect(childPosition, childSize);
+
+                ui.DrawRadialGradient(new(680, 300), new(290, 240), purpleLight, purpleDark, new Vector4(14), shadow: purpleShadow);
+
+                ui.PopClipRect();
+
+                ui.DrawRoundedRectangle(new(590, 400), new(100, 36), greenLight, 8);
+
+                ui.PopClipRect();
+
+                ui.DrawBorder(parentPosition, parentSize, goldLight, 2);
+                ui.DrawBorder(childPosition, childSize, new Vector4(1, 1, 1, 0.65f), 2);
 
                 ui.End(commands);
 
