@@ -135,8 +135,8 @@ public sealed class SlugTestRenderer : IDisposable
         commands.Handle.SetGraphicsRootSignature(_rootSignature);
         commands.Handle.SetPipelineState(_pipeline);
 
-        commands.Handle.SetGraphicsRoot32BitConstants(0, ref worldViewProjection, 0);
-        commands.Handle.SetGraphicsRoot32BitConstants(0, ref color, 16);
+        commands.Handle.SetGraphicsRoot32BitConstants(0, worldViewProjection, 0);
+        commands.Handle.SetGraphicsRoot32BitConstants(0, color, 16);
 
         commands.Handle.SetGraphicsRootDescriptorTable(1, _heap.GetGpuHandle(CurveDescriptorIndex));
 

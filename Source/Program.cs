@@ -174,23 +174,52 @@ internal static class Program
 
         // UI Renderer
         using var ui = new UIRenderer(graphics.Device, swapChain.Format);
-        using var slug = new SlugTestRenderer(graphics.Device, queue, fence, resourceHeap, swapChain.Format);
-        
+        string fontPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
+
+        SlugFont font = new(fontPath);
+
+        using var slug = new SlugTextRenderer(graphics.Device, queue, fence, resourceHeap, swapChain.Format, font);
+
         // UI Root
         UIContainer root = new()
         {
             Size = new Vector2(swapChain.Width, swapChain.Height)
         };
 
+
+        Vector4 appBg = C(10, 36, 79);   // azul fondo
+        Vector4 panelBg = C(10, 16, 25);   // panel oscuro
+        Vector4 panelBorder = C(36, 56, 84);   // borde sobrio
+        Vector4 textPrimary = C(238, 244, 250);
+        Vector4 textMuted = C(153, 169, 189);
+
+        Vector4 hustlePrimary = C(38, 211, 173); // verde/teal Hustle
+        Vector4 hustleHover = C(78, 226, 194);
+        Vector4 hustlePressed = C(18, 145, 120);
+        Vector4 hustleBorder = C(121, 239, 214);
+
+        Vector4 controlDark = C(19, 29, 44);
+        Vector4 controlBorder = C(49, 73, 108);
+
+        Vector4 sliderTrack = C(7, 12, 20);
+        Vector4 sliderThumb = C(228, 242, 238);
+
+        Vector4 healthStart = C(239, 73, 73);
+        Vector4 healthEnd = C(154, 18, 26);
+
+        Vector4 manaStart = C(52, 168, 255);
+        Vector4 manaEnd = C(12, 84, 194);
+
+
         // Main Panel
         UIContainer panel = new()
         {
             Position = (root.Size - new Vector2(460, 360)) * 0.5f,
             Size = new Vector2(460, 360),
-            BackgroundColor = new Vector4(0.07f, 0.09f, 0.13f, 1),
-            BorderColor = new Vector4(0.25f, 0.30f, 0.38f, 1),
-            BorderThickness = 1.5f,
-            CornerRadius = 16
+            BackgroundColor = panelBg,
+            BorderColor = panelBorder,
+            BorderThickness = 1.2f,
+            CornerRadius = 12
         };
 
         // Button
@@ -393,14 +422,44 @@ internal static class Program
 
 
 
-                // Slug Vector Rendering Test
-                Matrix4x4 slugProjection = Matrix4x4.CreateOrthographicOffCenter(0, swapChain.Width, swapChain.Height, 0, -4096, 4096);
+                // Slug Text Pass
+                slug.Begin(frameIndex, viewportSize);
 
-                float glyphSize = 180 + MathF.Sin(time * 1.5f) * 90;
+                Vector2 origin = panel.Position;
 
-                Matrix4x4 glyphWorld = Matrix4x4.CreateTranslation(-0.5f, -0.5f, 0) * Matrix4x4.CreateScale(glyphSize, glyphSize, 1) * Matrix4x4.CreateTranslation(205, 360, 0);
+                Vector4 textColor = new(0.85f, 0.90f, 0.96f, 1);
 
-                slug.Draw(commands, glyphWorld, slugProjection, new Vector4(0.94f, 0.81f, 0.51f, 1));
+                // Title
+                slug.DrawCenteredText("UI PLAYGROUND", origin - new Vector2(0, 44), new Vector2(panel.Size.X, 36), 24, textColor);
+
+                // Button
+                slug.DrawCenteredText("Reset settings", origin + resetButton.Position, resetButton.Size, 20, Vector4.One);
+
+                // Checkbox
+                slug.DrawText("Show mana", origin + checkBox.Position + new Vector2(44, 23), 16, textColor);
+
+                // Toggle Switch
+                slug.DrawText("Scene 3D", origin + toggleSwitch.Position + new Vector2(86, 23), 16, textColor);
+
+                // Slider
+                slug.DrawText($"Health amount: {MathF.Round(slider.Value * 100)}%", origin + new Vector2(24, 156), 18, textColor);
+
+                // Health Bar
+                slug.DrawText("Health", origin + new Vector2(24, 245), 16, textColor);
+
+                // Mana Bar
+                if (manaBar.IsVisible)
+                    slug.DrawText("Mana", origin + new Vector2(24, 295), 16, textColor);
+
+
+                slug.DrawText("KARIO", new(50, 100), 64, new Vector4(1, 0.8f, 0.4f, 1));
+                slug.DrawText("New Game", new(50, 160), 32, Vector4.One);
+                slug.DrawText("Health: 100", new(50, 200), 24, new Vector4(1, 0.2f, 0.2f, 1));
+                slug.DrawText("Version 0.1", new(50, 240), 16, new Vector4(1, 1, 1, 0.5f));
+
+                slug.End(commands);
+
+
 
                 // End Frame
                 commands.EndRenderTarget(backBuffer);
