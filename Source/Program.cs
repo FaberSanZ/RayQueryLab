@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Numerics;
 using Vortice.Direct3D12;
 using Vortice.Mathematics;
+using RayQueryLab.UI.Controls;
 
 internal static class Program
 {
@@ -178,6 +179,65 @@ internal static class Program
 
         // UI Renderer
         using var ui = new UIRenderer(graphics.Device, swapChain.Format);
+
+
+        // UI Controls
+
+        UIContainer root = new();
+
+        UIContainer hud = new()
+        {
+            Position = new Vector2(235, 640),
+            Size = new Vector2(320, 100),
+            BackgroundColor = new Vector4(0.035f, 0.055f, 0.09f, 0.95f),
+            BorderColor = new Vector4(0.94f, 0.81f, 0.51f, 1),
+            BorderThickness = 2,
+            CornerRadius = 14
+        };
+
+        UIProgressBar healthBar = new()
+        {
+            Position = new Vector2(20, 16),
+            Value = 0.8f
+        };
+
+        UIProgressBar manaBar = new()
+        {
+            Position = new Vector2(20, 58),
+            Value = 0.65f,
+            StartColor = new Vector4(0.25f, 0.75f, 1, 1),
+            EndColor = new Vector4(0.02f, 0.15f, 0.5f, 1)
+        };
+
+        UIButton button = new()
+        {
+            Position = new Vector2(950, 190),
+            Size = new Vector2(250, 44)
+        };
+
+        hud.Add(healthBar);
+        hud.Add(manaBar);
+
+        root.Add(hud);
+        root.Add(button);
+
+        bool animateVitals = true;
+
+        button.Clicked += () =>
+        {
+            animateVitals = !animateVitals;
+
+            button.NormalColor = animateVitals ? new Vector4(0.15f, 0.40f, 0.85f, 1) : new Vector4(0.10f, 0.65f, 0.35f, 1);
+
+            Console.WriteLine($"Animate Vitals: {animateVitals}");
+        };
+
+        UIInput input = new(root);
+
+        window.LeftMouseDown += input.PointerDown;
+        window.LeftMouseUp += input.PointerUp;
+        window.MouseCaptureLost += input.Cancel;
+
         // Game Loop
         try
         {
@@ -385,7 +445,25 @@ internal static class Program
                 // Angular Gradient with Inner Shadow
                 ui.DrawAngularGradient(new(830, 550), new(100, 120), purpleLight, purpleDark, MathF.PI / 4, new Vector4(16), purpleLight, 2, innerShadow: insetShadow);
 
+
+
+
+                // First UI Controls
+                // Retained Mode UI
+                if (animateVitals)
+                {
+                    healthBar.Value = 0.5f + MathF.Sin(time * 1.4f) * 0.45f;
+                    manaBar.Value = 0.65f + MathF.Cos(time) * 0.25f;
+                }
+
+                hud.Transform = Matrix4x4.CreateTranslation(-160, -50, 0) * Matrix4x4.CreateRotationY(MathF.Sin(time) * 0.65f) * Matrix4x4.CreateRotationZ(MathF.Sin(time * 0.7f) * 0.06f);
+
+                input.Move(window.TryGetMousePosition(out Vector2 mousePosition) ? mousePosition : null);
+
+                root.Render(ui);
+
                 ui.End(commands);
+
 
 
 

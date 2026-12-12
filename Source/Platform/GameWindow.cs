@@ -1,4 +1,6 @@
 ﻿using System.ComponentModel;
+using System.Drawing;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace RayQueryLab.Platform;
@@ -9,6 +11,13 @@ public sealed unsafe class GameWindow : IDisposable
     private const uint WindowStyle = 0x00CA0000;
     private const int CW_USEDEFAULT = unchecked((int)0x80000000);
     private const uint WM_KEYDOWN = 0x0100;
+
+
+    private const uint WM_LBUTTONDOWN = 0x0201;
+    private const uint WM_LBUTTONUP = 0x0202;
+    private const uint WM_CAPTURECHANGED = 0x0215;
+    private const uint WM_CANCELMODE = 0x001F;
+    private const uint WM_KILLFOCUS = 0x0008;
 
 
 
@@ -28,6 +37,9 @@ public sealed unsafe class GameWindow : IDisposable
     public bool IsRunning { get; private set; }
     public bool IsMinimized { get; private set; }
     public event Action<uint>? KeyDown;
+    public event Action<Vector2>? LeftMouseDown;
+    public event Action<Vector2>? LeftMouseUp;
+    public event Action? MouseCaptureLost;
 
 
 
@@ -124,9 +136,56 @@ public sealed unsafe class GameWindow : IDisposable
             case WM_KEYDOWN:
                 KeyDown?.Invoke((uint)wParam);
                 return 0;
+
+
+            case WM_LBUTTONDOWN:
+                SetCapture(hwnd);
+                LeftMouseDown?.Invoke(DecodeMousePosition(lParam));
+                return 0;
+
+            case WM_LBUTTONUP:
+                LeftMouseUp?.Invoke(DecodeMousePosition(lParam));
+
+                if (GetCapture() == hwnd)
+                    ReleaseCapture();
+
+                return 0;
+
+            case WM_CAPTURECHANGED:
+                MouseCaptureLost?.Invoke();
+                return 0;
+
+            case WM_KILLFOCUS:
+            case WM_CANCELMODE:
+                MouseCaptureLost?.Invoke();
+
+                if (GetCapture() == hwnd)
+                    ReleaseCapture();
+
+                return 0;
         }
 
         return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+
+    private static Vector2 DecodeMousePosition(nint lParam)
+    {
+        return new Vector2(unchecked((short)(nuint)lParam), unchecked((short)((nuint)lParam >> 16)));
+    }
+
+    public bool TryGetMousePosition(out Vector2 position)
+    {
+        position = default;
+
+        if (GetForegroundWindow() != Handle) return false;
+
+        if (GetCursorPos(out Point point) == 0 || ScreenToClient(Handle, ref point) == 0)
+            return false;
+
+        position = new Vector2(point.X, point.Y);
+
+        return point.X >= 0 && point.Y >= 0 && point.X < Width && point.Y < Height;
     }
 
     public void Dispose()
@@ -221,4 +280,29 @@ public sealed unsafe class GameWindow : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int UnregisterClassW(string className, nint instance);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetCursorPos(out Point point);
+
+    [DllImport("user32.dll")]
+    private static extern int ScreenToClient(nint hwnd, ref Point point);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetCapture(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetCapture();
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 }

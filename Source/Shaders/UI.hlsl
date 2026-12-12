@@ -18,13 +18,14 @@ struct UIInstance
     float2 InnerShadowOffset;
     float InnerShadowBlur;
     float InnerShadowSpread;    
+    row_major float4x4 World;
 };
 
 StructuredBuffer<UIInstance> Instances : register(t0);
 
 cbuffer UIConstants : register(b0)
 {
-    float4 Viewport;
+    row_major float4x4 ViewProjection;
 };
 
 static const float2 Vertices[6] =
@@ -65,7 +66,14 @@ VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     UIInstance instance = Instances[instanceID];
 
     float2 halfSize = instance.Size * 0.5;
-    float2 padding = 1.0;
+    float2 axisX = instance.World[0].xy;
+    float2 axisY = instance.World[1].xy;
+
+    float determinant = axisX.x * axisY.y - axisX.y * axisY.x;
+    float inverseDeterminant = rcp(max(abs(determinant), 0.00001));
+
+    float2 pixelPadding = float2(abs(axisY.y) + abs(axisY.x), abs(axisX.y) + abs(axisX.x)) * inverseDeterminant;
+    float2 padding = clamp(pixelPadding, 1.0, 32.0);
 
     if (instance.ShadowColor.a > 0.0)
         padding += abs(instance.ShadowOffset) + instance.ShadowBlur + instance.ShadowSpread;
@@ -74,11 +82,10 @@ VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     float2 position = instance.Position + halfSize + localPosition;
     float maxRadius = min(halfSize.x, halfSize.y);
 
-    float2 ndc = position / Viewport.xy * 2.0 - 1.0;
-    ndc.y = -ndc.y;
+    float4 worldPosition = mul(float4(position, 0.0, 1.0), instance.World);
 
     VSOutput output;
-    output.Position = float4(ndc, 0.0, 1.0);
+    output.Position = mul(worldPosition, ViewProjection);
     output.LocalPosition = localPosition;
     output.HalfSize = halfSize;
     output.CornerRadius = clamp(instance.CornerRadius, 0.0, maxRadius);

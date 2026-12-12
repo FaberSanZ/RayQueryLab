@@ -29,6 +29,8 @@ public struct UIInstance
     public Vector2 InnerShadowOffset;
     public float InnerShadowBlur;
     public float InnerShadowSpread;
+
+    public Matrix4x4 World;
 }
 
 public enum UIGradientType : uint
@@ -44,6 +46,7 @@ public sealed class UIRenderer : IDisposable
 {
     private const int MaxInstances = 8192;
     private const int MaxClipDepth = 64;
+    private const int MaxTransformDepth = 64;
 
     private readonly ID3D12RootSignature _rootSignature;
     private readonly ID3D12PipelineState _pipeline;
@@ -54,6 +57,11 @@ public sealed class UIRenderer : IDisposable
     private int _frameIndex;
     private Vector4 _viewport;
     private Vector4 _clipRect;
+
+    private Matrix4x4 _viewProjection;
+    private Matrix4x4 _world = Matrix4x4.Identity;
+    private readonly Matrix4x4[] _transformStack = new Matrix4x4[MaxTransformDepth];
+    private int _transformDepth;
 
     private readonly Vector4[] _clipStack = new Vector4[MaxClipDepth];
     private int _clipDepth;
@@ -67,7 +75,7 @@ public sealed class UIRenderer : IDisposable
             Flags = RootSignatureFlags.None,
             Parameters =
             [
-                new RootParameter1(new RootConstants(0, 0, 4), ShaderVisibility.Vertex),
+                new RootParameter1(new RootConstants(0, 0, 4 * 4), ShaderVisibility.Vertex),
                 new RootParameter1(RootParameterType.ShaderResourceView, new RootDescriptor1(0, 0, RootDescriptorFlags.DataVolatile), ShaderVisibility.Vertex)
             ],
             StaticSamplers = []
@@ -113,7 +121,12 @@ public sealed class UIRenderer : IDisposable
     {
         _frameIndex = frameIndex;
         _viewport = new Vector4(viewportSize, 0, 0);
+        _viewProjection = Matrix4x4.CreateOrthographicOffCenter(0, viewportSize.X, viewportSize.Y, 0, -4096, 4096);
+
         _count = 0;
+        _transformDepth = 0;
+        _world = Matrix4x4.Identity;
+
         ResetClipRect();
     }
 
@@ -154,6 +167,35 @@ public sealed class UIRenderer : IDisposable
             throw new InvalidOperationException("UI clip stack underflow.");
 
         _clipRect = _clipStack[--_clipDepth];
+    }
+
+
+    public void SetTransform(Matrix4x4 transform)
+    {
+        _world = _transformDepth > 0 ? transform * _transformStack[_transformDepth - 1] : transform;
+    }
+
+    public void ResetTransform()
+    {
+        SetTransform(Matrix4x4.Identity);
+    }
+
+    public void PushTransform(Matrix4x4 transform)
+    {
+        if (_transformDepth >= MaxTransformDepth)
+            throw new InvalidOperationException("UI transform stack overflow.");
+
+        _transformStack[_transformDepth++] = _world;
+
+        SetTransform(transform);
+    }
+
+    public void PopTransform()
+    {
+        if (_transformDepth == 0)
+            throw new InvalidOperationException("UI transform stack underflow.");
+
+        _world = _transformStack[--_transformDepth];
     }
 
     public void DrawRectangle(Vector2 position, Vector2 size, Vector4 color)
@@ -216,7 +258,8 @@ public sealed class UIRenderer : IDisposable
             InnerShadowColor = innerShadow.Color,
             InnerShadowOffset = innerShadow.Offset,
             InnerShadowBlur = MathF.Max(innerShadow.Blur, 0),
-            InnerShadowSpread = MathF.Max(innerShadow.Spread, 0)
+            InnerShadowSpread = MathF.Max(innerShadow.Spread, 0),
+            World = _world
         };
     }
 
@@ -245,7 +288,7 @@ public sealed class UIRenderer : IDisposable
         cmd.Handle.SetGraphicsRootSignature(_rootSignature);
         cmd.Handle.SetPipelineState(_pipeline);
         cmd.Handle.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        cmd.Handle.SetGraphicsRoot32BitConstants(0, ref _viewport, 0);
+        cmd.Handle.SetGraphicsRoot32BitConstants(0, ref _viewProjection, 0);
         cmd.Handle.SetGraphicsRootShaderResourceView(1, buffer.GPUVirtualAddress);
         cmd.Handle.DrawInstanced(6, (uint)_count, 0, 0);
     }
