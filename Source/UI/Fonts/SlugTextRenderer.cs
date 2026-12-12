@@ -26,6 +26,8 @@ public sealed class SlugTextRenderer : IDisposable
         public int BandMaxY;
 
         public Matrix4x4 World;
+
+        public Vector4 ClipRect;
     }
 
     private readonly SlugFont _font;
@@ -41,6 +43,7 @@ public sealed class SlugTextRenderer : IDisposable
     private readonly GlyphInstance[] _instances = new GlyphInstance[MaxInstances];
 
     private Matrix4x4 _viewProjection;
+    private Vector4 _viewportClip;
 
     private int _frameIndex;
     private int _count;
@@ -86,7 +89,7 @@ public sealed class SlugTextRenderer : IDisposable
         {
             RootSignature = _rootSignature,
             VertexShader = ShaderCompiler.Compile("SlugTextVS.hlsl", "VSMain", "vs_6_6"),
-            PixelShader = ShaderCompiler.Compile("SlugPixelShader.hlsl", "main", "ps_6_6"),
+            PixelShader = ShaderCompiler.Compile("SlugPixelShader.hlsl", "PSUI", "ps_6_6"),
             RasterizerState = RasterizerDescription.CullNone,
             BlendState = BlendDescription.AlphaBlend,
             DepthStencilState = depthStencil,
@@ -116,15 +119,18 @@ public sealed class SlugTextRenderer : IDisposable
         _frameIndex = frameIndex;
         _count = 0;
 
+        _viewportClip = new Vector4(0, 0, viewportSize.X, viewportSize.Y);
         _viewProjection = Matrix4x4.CreateOrthographicOffCenter(0, viewportSize.X, viewportSize.Y, 0, -4096, 4096);
     }
 
-    public void DrawText(ReadOnlySpan<char> text, Vector2 baseline, float fontSize, Vector4 color, Matrix4x4? world = null)
+    public void DrawText(ReadOnlySpan<char> text, Vector2 baseline, float fontSize, Vector4 color, Matrix4x4? world = null, Vector4? clipRect = null)
     {
-        if (!float.IsFinite(fontSize) || fontSize <= 0)
-            return;
+        if (!float.IsFinite(fontSize) || fontSize <= 0 || text.IsEmpty) return;
 
         Matrix4x4 transform = world ?? Matrix4x4.Identity;
+        Vector4 clip = clipRect ?? _viewportClip;
+
+        if (clip.X >= clip.Z || clip.Y >= clip.W) return;
 
         float penX = baseline.X;
         float padding = 1.5f / fontSize;
@@ -158,7 +164,8 @@ public sealed class SlugTextRenderer : IDisposable
                     BandY = glyph.BandY,
                     BandMaxX = 0,
                     BandMaxY = 0,
-                    World = transform
+                    World = transform,
+                    ClipRect = clip
                 };
             }
 
@@ -166,14 +173,36 @@ public sealed class SlugTextRenderer : IDisposable
         }
     }
 
-    public void DrawCenteredText(ReadOnlySpan<char> text, Vector2 position, Vector2 size, float fontSize, Vector4 color, Matrix4x4? world = null)
+
+    public void DrawTextInRect(ReadOnlySpan<char> text, Vector2 position, Vector2 size, float fontSize, Vector4 color, UIHorizontalAlignment horizontal = UIHorizontalAlignment.Left, UIVerticalAlignment vertical = UIVerticalAlignment.Center, Matrix4x4? world = null, Vector4? clipRect = null)
     {
+        if (text.IsEmpty || !float.IsFinite(fontSize) || fontSize <= 0 || size.X <= 0 || size.Y <= 0) return;
+
         float width = _font.MeasureWidth(text, fontSize);
         float height = (_font.Ascent - _font.Descent) * fontSize;
 
-        Vector2 baseline = new(position.X + (size.X - width) * 0.5f, position.Y + (size.Y - height) * 0.5f + _font.Ascent * fontSize);
+        float x = horizontal switch
+        {
+            UIHorizontalAlignment.Center => (size.X - width) * 0.5f,
+            UIHorizontalAlignment.Right => size.X - width,
+            _ => 0
+        };
 
-        DrawText(text, baseline, fontSize, color, world);
+        float y = vertical switch
+        {
+            UIVerticalAlignment.Center => (size.Y - height) * 0.5f,
+            UIVerticalAlignment.Bottom => size.Y - height,
+            _ => 0
+        };
+
+        Vector2 baseline = position + new Vector2(x, y + _font.Ascent * fontSize);
+
+        DrawText(text, baseline, fontSize, color, world, clipRect);
+    }
+
+    public void DrawCenteredText(ReadOnlySpan<char> text, Vector2 position, Vector2 size, float fontSize, Vector4 color, Matrix4x4? world = null)
+    {
+        DrawTextInRect(text, position, size, fontSize, color, UIHorizontalAlignment.Center, UIVerticalAlignment.Center, world);
     }
 
     public void End(CommandBuffer commands)

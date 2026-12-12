@@ -6,6 +6,7 @@ public sealed class UIProgressBar : UIElement
 {
     public float Value { get; set; } = 1.0f;
     public float Padding { get; set; } = 4.0f;
+    public float CornerRadius { get; set; } = 4;
 
     public Vector4 TrackColor { get; set; } = new(0.04f, 0.05f, 0.08f, 1);
     public Vector4 BorderColor { get; set; } = new(0.35f, 0.35f, 0.4f, 1);
@@ -22,13 +23,11 @@ public sealed class UIProgressBar : UIElement
     {
         if (Size.X <= 0 || Size.Y <= 0) return;
 
-        float radius = Size.Y * 0.5f;
+        float radius = Math.Clamp(CornerRadius, 0, MathF.Min(Size.X, Size.Y) * 0.5f);
         float progress = Math.Clamp(Value, 0.0f, 1.0f);
         float padding = MathF.Max(Padding, 0);
 
-        UIShadow trackShadow = new(new Vector4(0, 0, 0, 0.75f), new Vector2(0, 3), 4, 1);
-
-        renderer.DrawRoundedRectangle(Vector2.Zero, Size, TrackColor, radius, BorderColor, 1, innerShadow: trackShadow);
+        renderer.DrawRoundedRectangle(Vector2.Zero, Size, TrackColor, radius, BorderColor, 1);
 
         Vector2 fillPosition = new(padding);
         Vector2 fillSize = Vector2.Max(Size - new Vector2(padding * 2), Vector2.Zero);
@@ -37,6 +36,8 @@ public sealed class UIProgressBar : UIElement
 
         if (fillSize.X <= 0 || fillSize.Y <= 0) return;
 
-        renderer.DrawLinearGradient(fillPosition, fillSize, StartColor, EndColor, Vector2.UnitY, new Vector4(fillSize.Y * 0.5f));
+        float fillRadius = MathF.Min(MathF.Max(radius - padding, 0), MathF.Min(fillSize.X, fillSize.Y) * 0.5f);
+
+        renderer.DrawLinearGradient(fillPosition, fillSize, StartColor, EndColor, Vector2.UnitY, new Vector4(fillRadius));
     }
 }

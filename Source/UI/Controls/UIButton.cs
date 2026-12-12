@@ -11,6 +11,12 @@ public sealed class UIButton : UIElement
 
     public float CornerRadius { get; set; } = 12;
 
+
+    public string Text { get; set; } = string.Empty;
+    public float FontSize { get; set; } = 18;
+    public Vector4 TextColor { get; set; } = Vector4.One;
+
+    // Event that is triggered when the button is clicked
     public event Action? Clicked;
 
     protected override bool AcceptsPointer => true;
@@ -31,11 +37,14 @@ public sealed class UIButton : UIElement
 
         Vector4 color = pressed ? PressedColor : IsHovered ? HoverColor : NormalColor;
 
-        Vector4 darkColor = new(color.X * 0.45f, color.Y * 0.45f, color.Z * 0.45f, color.W);
+        Vector4 darkColor = Vector4.Lerp(color, new Vector4(0, 0, 0, color.W), 0.06f);
 
-        UIShadow outerShadow = new(new Vector4(0, 0, 0, 0.6f), new Vector2(0, 5), 8, 1);
-        UIShadow innerShadow = new(new Vector4(0, 0, 0, 0.8f), new Vector2(0, 5), 8, 2);
+        UIShadow shadow = new(new Vector4(0, 0, 0, 0.18f), new Vector2(0, 2), 4);
 
-        renderer.DrawLinearGradient(Vector2.Zero, Size, color, darkColor, Vector2.UnitY, new Vector4(CornerRadius), BorderColor, 2, shadow: pressed ? default : outerShadow, innerShadow: pressed ? innerShadow : default);
+        // Draw the button background with a linear gradient and a shadow
+        renderer.DrawLinearGradient(Vector2.Zero, Size, color, darkColor, Vector2.UnitY, new Vector4(CornerRadius), BorderColor, 1, shadow: pressed ? default : shadow);
+
+        // Draw the text in the center of the button
+        renderer.DrawTextInRect(Text, Vector2.Zero, Size, FontSize, TextColor, UIHorizontalAlignment.Center, UIVerticalAlignment.Center);
     }
 }

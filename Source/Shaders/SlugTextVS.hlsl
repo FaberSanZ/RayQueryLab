@@ -5,6 +5,7 @@ struct GlyphInstance
     float4 Color;
     int4 Glyph;
     row_major float4x4 World;
+    float4 ClipRect;
 };
 
 StructuredBuffer<GlyphInstance> Instances : register(t2);
@@ -31,6 +32,7 @@ struct VSOutput
     float2 texcoord : U_TEXCOORD;
     nointerpolation float4 banding : U_BANDING;
     nointerpolation int4 glyph : U_GLYPH;
+    nointerpolation float4 clipRect : U_CLIPRECT;
 };
 
 VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
@@ -52,6 +54,7 @@ VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
 
     output.banding = float4(0, 0, 0, 0);
     output.glyph = instance.Glyph;
+    output.clipRect = instance.ClipRect;
 
     return output;
 }

@@ -4,6 +4,7 @@ using RayQueryLab.Graphics;
 using Vortice.Direct3D;
 using Vortice.Direct3D12;
 using Vortice.DXGI;
+using RayQueryLab.UI.Fonts;
 
 namespace RayQueryLab.UI;
 
@@ -42,6 +43,21 @@ public enum UIGradientType : uint
 
 public readonly record struct UIShadow(Vector4 Color, Vector2 Offset, float Blur, float Spread = 0);
 
+
+public enum UIHorizontalAlignment
+{
+    Left,
+    Center,
+    Right
+}
+
+public enum UIVerticalAlignment
+{
+    Top,
+    Center,
+    Bottom
+}
+
 public sealed class UIRenderer : IDisposable
 {
     private const int MaxInstances = 8192;
@@ -65,6 +81,7 @@ public sealed class UIRenderer : IDisposable
 
     private readonly Vector4[] _clipStack = new Vector4[MaxClipDepth];
     private int _clipDepth;
+    private SlugTextRenderer? _textRenderer;
 
     public int InstanceCount => _count;
 
@@ -117,12 +134,13 @@ public sealed class UIRenderer : IDisposable
         }
     }
 
-    public void Begin(int frameIndex, Vector2 viewportSize)
+    public void Begin(int frameIndex, Vector2 viewportSize, SlugTextRenderer? textRenderer = null)
     {
         _frameIndex = frameIndex;
         _viewport = new Vector4(viewportSize, 0, 0);
         _viewProjection = Matrix4x4.CreateOrthographicOffCenter(0, viewportSize.X, viewportSize.Y, 0, -4096, 4096);
 
+        _textRenderer = textRenderer;
         _count = 0;
         _transformDepth = 0;
         _world = Matrix4x4.Identity;
@@ -276,6 +294,16 @@ public sealed class UIRenderer : IDisposable
     public void DrawCircle(Vector2 center, float radius, Vector4 color)
     {
         DrawRoundedRectangle(center - new Vector2(radius), new Vector2(radius * 2), color, radius);
+    }
+
+
+    public void DrawTextInRect(ReadOnlySpan<char> text, Vector2 position, Vector2 size, float fontSize, Vector4 color, UIHorizontalAlignment horizontal = UIHorizontalAlignment.Left, UIVerticalAlignment vertical = UIVerticalAlignment.Center)
+    {
+        if (text.IsEmpty) return;
+
+        SlugTextRenderer renderer = _textRenderer ?? throw new InvalidOperationException("No text renderer attached.");
+
+        renderer.DrawTextInRect(text, position, size, fontSize, color, horizontal, vertical, _world, _clipRect);
     }
 
     public void End(CommandBuffer cmd)

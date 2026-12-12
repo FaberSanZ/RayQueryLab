@@ -279,3 +279,25 @@ float4 main(VertexStruct vresult) : SV_Target
 	float coverage = SlugRender(curveTexture, bandTexture, vresult.texcoord, vresult.banding, vresult.glyph);
 	return (vresult.color * coverage);
 }
+
+
+
+struct UIVertexStruct
+{
+    float4 position : SV_Position;
+    float4 color : U_COLOR;
+    float2 texcoord : U_TEXCOORD;
+    nointerpolation float4 banding : U_BANDING;
+    nointerpolation int4 glyph : U_GLYPH;
+    nointerpolation float4 clipRect : U_CLIPRECT;
+};
+
+float4 PSUI(UIVertexStruct input) : SV_Target
+{
+    float coverage = SlugRender(curveTexture, bandTexture, input.texcoord, input.banding, input.glyph);
+
+    if (any(input.position.xy < input.clipRect.xy) || any(input.position.xy >= input.clipRect.zw))
+        discard;
+
+    return input.color * coverage;
+}

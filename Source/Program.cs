@@ -14,20 +14,47 @@ internal static class Program
     {
         const int cubeCount = 100;
         const bool animate = true;
+        const float spacing = 1.6f;
 
         Matrix4x4[] worlds = new Matrix4x4[cubeCount];
 
         int columns = (int)Math.Ceiling(Math.Sqrt(cubeCount));
         int rows = (cubeCount + columns - 1) / columns;
 
-        const float spacing = 1.6f;
-
         float sceneSize = MathF.Max(10.0f, Math.Max(columns, rows) * spacing + 2.0f);
-
         Matrix4x4 groundWorld = Matrix4x4.CreateScale(sceneSize / 10.0f, 1.0f, sceneSize / 10.0f);
 
+        // Hustle Color Palette
+        Vector4 appBg = C(10, 36, 79);
+        Vector4 panelBg = C(10, 16, 25);
+        Vector4 panelBorder = C(36, 56, 84);
+
+        Vector4 textPrimary = C(238, 244, 250);
+        Vector4 textMuted = C(153, 169, 189);
+        Vector4 textDark = C(6, 25, 23);
+
+        Vector4 hustlePrimary = C(38, 211, 173);
+        Vector4 hustleHover = C(78, 226, 194);
+        Vector4 hustlePressed = C(18, 145, 120);
+        Vector4 hustleBorder = C(60, 220, 185);
+
+        Vector4 controlDark = C(19, 29, 44);
+        Vector4 controlBorder = C(49, 73, 108);
+        Vector4 sliderTrack = C(27, 41, 62);
+        Vector4 sliderThumb = C(228, 242, 238);
+
+        Vector4 healthStart = C(239, 73, 73);
+        Vector4 healthEnd = C(217, 54, 61);
+        Vector4 manaStart = C(52, 168, 255);
+        Vector4 manaEnd = C(39, 143, 232);
+
+        Vector4 goldColor = C(255, 204, 128);
+        Vector4 purpleColor = C(180, 155, 255);
+
+        Color4 clearColor = new(appBg.X, appBg.Y, appBg.Z, appBg.W);
+
         // Graphics Device
-        using GameWindow window = new("DX12 - Ray Query Lab", 1280, 720);
+        using GameWindow window = new("Xultaik - Slug Text Rendering | DirectX 12", 1280, 720);
         using GraphicsDevice graphics = new(0);
         using CommandQueue queue = new(graphics.Device);
         using Fence fence = new(graphics.Device, queue);
@@ -53,8 +80,6 @@ internal static class Program
         using PipelineState shadowPipeline = new(graphics.Device, rootSignature, vertexShader, [], swapChain.Format, depthOnly: true);
         using PipelineState rayPipeline = new(graphics.Device, rootSignature, vertexShader, rayQueryShader, swapChain.Format);
 
-        Color4 clearColor = new(0.05f, 0.15f, 0.30f, 1.0f);
-
         // Geometry
         Vertex[] vertices =
         [
@@ -78,7 +103,6 @@ internal static class Program
 
         uint[] indices =
         [
-            // Cube
             0, 2, 1, 0, 3, 2,
             4, 5, 6, 4, 6, 7,
             0, 4, 7, 0, 7, 3,
@@ -86,7 +110,6 @@ internal static class Program
             3, 7, 6, 3, 6, 2,
             0, 1, 5, 0, 5, 4,
 
-            // Ground
             8, 10, 9, 8, 11, 10
         ];
 
@@ -116,8 +139,6 @@ internal static class Program
         queue.Execute(buildCommands);
         fence.Flush();
 
-        Console.WriteLine("Static BLAS build completed.");
-
         using TopLevelAS tlas0 = new(rayDevice, resourceHeap, 2, cubeCount + 1);
         using TopLevelAS tlas1 = new(rayDevice, resourceHeap, 3, cubeCount + 1);
         using TopLevelAS tlas2 = new(rayDevice, resourceHeap, 4, cubeCount + 1);
@@ -131,7 +152,7 @@ internal static class Program
 
         vertexBuffer.CreateSRV(graphics.Device, resourceHeap.GetCpuHandle((int)vertexBufferIndex));
 
-        // Camera
+        // Scene Camera
         float aspectRatio = swapChain.Width / (float)swapChain.Height;
 
         Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(sceneSize * 0.8f, sceneSize * 0.8f, sceneSize * 0.95f), new Vector3(0.0f, 0.5f, 0.0f), Vector3.UnitY);
@@ -147,7 +168,12 @@ internal static class Program
         // Render Settings
         uint renderMode = 0;
         float wireWidth = 1.5f;
+
         bool showScene = false;
+        bool animateText = true;
+
+        float textTime = 0;
+        float previousTime = 0;
 
         Stopwatch timer = Stopwatch.StartNew();
 
@@ -156,24 +182,28 @@ internal static class Program
         {
             switch (key)
             {
-                case 0x70: renderMode = 0; break; // F1 - Lambert
-                case 0x71: renderMode = 1; break; // F2 - Barycentrics
-                case 0x72: renderMode = 2; break; // F3 - Wireframe
-                case 0x73: renderMode = 3; break; // F4 - Overlay
-                case 0x74: renderMode = 4; break; // F5 - Normals
-                case 0x75: renderMode = 5; break; // F6 - Unlit
-                case 0x76: renderMode = 6; break; // F7 - Shadow Map
-                case 0x77: renderMode = 7; break; // F8 - Ray Query
+                case 0x70: renderMode = 0; break;
+                case 0x71: renderMode = 1; break;
+                case 0x72: renderMode = 2; break;
+                case 0x73: renderMode = 3; break;
+                case 0x74: renderMode = 4; break;
+                case 0x75: renderMode = 5; break;
+                case 0x76: renderMode = 6; break;
+                case 0x77: renderMode = 7; break;
+
+                case 0x78:
+                    animateText = !animateText;
+                    break;
 
                 case 0x26: wireWidth = Math.Min(wireWidth + 0.5f, 8.0f); break;
                 case 0x28: wireWidth = Math.Max(wireWidth - 0.5f, 0.5f); break;
             }
-
-            Console.WriteLine($"Key: 0x{key:X} | RenderMode: {renderMode} | WireWidth: {wireWidth:F1}");
         };
 
         // UI Renderer
         using var ui = new UIRenderer(graphics.Device, swapChain.Format);
+
+        // Slug Font
         string fontPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
 
         SlugFont font = new(fontPath);
@@ -186,88 +216,171 @@ internal static class Program
             Size = new Vector2(swapChain.Width, swapChain.Height)
         };
 
-
-        Vector4 appBg = C(10, 36, 79);   // azul fondo
-        Vector4 panelBg = C(10, 16, 25);   // panel oscuro
-        Vector4 panelBorder = C(36, 56, 84);   // borde sobrio
-        Vector4 textPrimary = C(238, 244, 250);
-        Vector4 textMuted = C(153, 169, 189);
-
-        Vector4 hustlePrimary = C(38, 211, 173); // verde/teal Hustle
-        Vector4 hustleHover = C(78, 226, 194);
-        Vector4 hustlePressed = C(18, 145, 120);
-        Vector4 hustleBorder = C(121, 239, 214);
-
-        Vector4 controlDark = C(19, 29, 44);
-        Vector4 controlBorder = C(49, 73, 108);
-
-        Vector4 sliderTrack = C(7, 12, 20);
-        Vector4 sliderThumb = C(228, 242, 238);
-
-        Vector4 healthStart = C(239, 73, 73);
-        Vector4 healthEnd = C(154, 18, 26);
-
-        Vector4 manaStart = C(52, 168, 255);
-        Vector4 manaEnd = C(12, 84, 194);
-
-
-        // Main Panel
+        // Controls Panel
         UIContainer panel = new()
         {
-            Position = (root.Size - new Vector2(460, 360)) * 0.5f,
-            Size = new Vector2(460, 360),
+            Position = new Vector2(48, 156),
+            Size = new Vector2(464, 488),
             BackgroundColor = panelBg,
             BorderColor = panelBorder,
-            BorderThickness = 1.2f,
-            CornerRadius = 12
+            BorderThickness = 1,
+            CornerRadius = 10
         };
 
-        // Button
+        // Typography Panel
+        UIContainer typographyPanel = new()
+        {
+            Position = new Vector2(544, 156),
+            Size = new Vector2(688, 488),
+            BackgroundColor = panelBg,
+            BorderColor = panelBorder,
+            BorderThickness = 1,
+            CornerRadius = 10
+        };
+
+        // Header Badge
+        UIContainer badge = new()
+        {
+            Position = new Vector2(1044, 50),
+            Size = new Vector2(188, 44),
+            BackgroundColor = panelBg,
+            BorderColor = panelBorder,
+            BorderThickness = 1,
+            CornerRadius = 8
+        };
+
+        // Reset Button
         UIButton resetButton = new()
         {
-            Position = new Vector2(24, 24),
-            Size = new Vector2(412, 44)
+            Position = new Vector2(24, 82),
+            Size = new Vector2(416, 42),
+            NormalColor = hustlePrimary,
+            HoverColor = hustleHover,
+            PressedColor = hustlePressed,
+            BorderColor = hustleBorder,
+            CornerRadius = 6,
+            Text = "Reset Settings",
+            FontSize = 18,
+            TextColor = new Vector4(0.024f, 0.098f, 0.09f, 1),
         };
 
-        // CheckBox
+        // Checkbox
         UICheckBox checkBox = new()
         {
-            Position = new Vector2(24, 94),
-            IsChecked = true
+            Position = new Vector2(24, 144),
+            Size = new Vector2(26),
+            IsChecked = true,
+            CheckedColor = C(16, 128, 104),
+            UncheckedColor = controlDark,
+            BorderColor = controlBorder,
+            CornerRadius = 4
         };
 
         // Toggle Switch
         UIToggleSwitch toggleSwitch = new()
         {
-            Position = new Vector2(246, 94),
-            IsChecked = false
+            Position = new Vector2(244, 143),
+            Size = new Vector2(58, 28),
+            IsChecked = false,
+            CheckedColor = hustlePrimary,
+            UncheckedColor = sliderTrack,
+            ThumbColor = textPrimary
         };
 
         // Slider
         UISlider slider = new()
         {
-            Position = new Vector2(24, 168),
-            Size = new Vector2(412, 36),
-            Value = 0.8f
+            Position = new Vector2(24, 216),
+            Size = new Vector2(416, 28),
+            Value = 0.8f,
+            TrackColor = sliderTrack,
+            FillColor = hustlePrimary,
+            ThumbColor = sliderThumb
         };
 
         // Health Bar
         UIProgressBar healthBar = new()
         {
-            Position = new Vector2(24, 254),
-            Size = new Vector2(412, 28),
-            Value = slider.Value
+            Position = new Vector2(24, 294),
+            Size = new Vector2(416, 20),
+            Padding = 3,
+            Value = slider.Value,
+            TrackColor = controlDark,
+            BorderColor = controlBorder,
+            StartColor = healthStart,
+            EndColor = healthEnd
         };
 
         // Mana Bar
         UIProgressBar manaBar = new()
         {
-            Position = new Vector2(24, 304),
-            Size = new Vector2(412, 28),
+            Position = new Vector2(24, 363),
+            Size = new Vector2(416, 20),
+            Padding = 3,
             Value = 0.65f,
-            StartColor = new Vector4(0.25f, 0.75f, 1, 1),
-            EndColor = new Vector4(0.02f, 0.15f, 0.5f, 1)
+            TrackColor = controlDark,
+            BorderColor = controlBorder,
+            StartColor = manaStart,
+            EndColor = manaEnd
         };
+
+
+        UITextBlock manaToggleLabel = new()
+        {
+            Text = "Show mana",
+            Position = checkBox.Position + new Vector2(checkBox.Size.X + 12, 0),
+            Size = new Vector2(160, checkBox.Size.Y),
+            FontSize = 15,
+            TextColor = textPrimary
+        };
+
+        UITextBlock sceneLabel = new()
+        {
+            Text = "Scene 3D",
+            Position = toggleSwitch.Position + new Vector2(toggleSwitch.Size.X + 12, 0),
+            Size = new Vector2(110, toggleSwitch.Size.Y),
+            FontSize = 15,
+            TextColor = textPrimary
+        };
+
+        UITextBlock healthValueLabel = new()
+        {
+            Text = $"{slider.Value * 100:0}%",
+            Position = slider.Position - new Vector2(0, 28),
+            Size = new Vector2(slider.Size.X, 24),
+            FontSize = 18,
+            TextColor = hustlePrimary,
+            HorizontalAlignment = UIHorizontalAlignment.Right
+        };
+
+        UITextBlock sliderLabel = new()
+        {
+            Text = "Health amount",
+            Position = healthValueLabel.Position,
+            Size = healthValueLabel.Size,
+            FontSize = 16,
+            TextColor = textMuted
+        };
+
+        UITextBlock healthLabel = new()
+        {
+            Text = "Health",
+            Position = healthBar.Position - new Vector2(0, 26),
+            Size = new Vector2(200, 22),
+            FontSize = 16,
+            TextColor = textPrimary
+        };
+
+        UITextBlock manaLabel = new()
+        {
+            Text = "Mana",
+            Position = manaBar.Position - new Vector2(0, 26),
+            Size = new Vector2(200, 22),
+            FontSize = 16,
+            TextColor = textPrimary
+        };
+
+
 
         // UI Hierarchy
         panel.Add(resetButton);
@@ -277,12 +390,32 @@ internal static class Program
         panel.Add(healthBar);
         panel.Add(manaBar);
 
+        // 
+        panel.Add(manaToggleLabel);
+        panel.Add(sceneLabel);
+        panel.Add(sliderLabel);
+        panel.Add(healthValueLabel);
+        panel.Add(healthLabel);
+        panel.Add(manaLabel);
+
         root.Add(panel);
+        root.Add(typographyPanel);
+        root.Add(badge);
 
         // UI Events
         slider.ValueChanged += value => healthBar.Value = value;
-        checkBox.CheckedChanged += value => manaBar.IsVisible = value;
-        toggleSwitch.CheckedChanged += value => showScene = value;
+
+        checkBox.CheckedChanged += value =>
+        {
+            manaBar.IsVisible = value;
+            manaLabel.IsVisible = value;
+        };
+        toggleSwitch.CheckedChanged += value =>
+        {
+            showScene = value;
+            panel.BackgroundColor = value ? C(10, 16, 25, 230) : panelBg;
+            typographyPanel.BackgroundColor = value ? C(10, 16, 25, 205) : panelBg;
+        };
 
         resetButton.Clicked += () =>
         {
@@ -292,6 +425,9 @@ internal static class Program
 
             checkBox.IsChecked = true;
             toggleSwitch.IsChecked = false;
+
+            animateText = true;
+            textTime = 0;
 
             Console.WriteLine("UI Reset");
         };
@@ -315,6 +451,7 @@ internal static class Program
             {
                 if (window.IsMinimized)
                 {
+                    previousTime = (float)timer.Elapsed.TotalSeconds;
                     Thread.Sleep(10);
                     continue;
                 }
@@ -330,6 +467,12 @@ internal static class Program
                 TopLevelAS tlas = topLevels[frameIndex];
 
                 float time = animate ? (float)timer.Elapsed.TotalSeconds : 0.0f;
+                float deltaTime = MathF.Max(time - previousTime, 0);
+
+                previousTime = time;
+
+                if (animateText)
+                    textTime += deltaTime;
 
                 // Update Scene
                 if (showScene)
@@ -344,7 +487,6 @@ internal static class Program
                     }
                 }
 
-                // Begin Frame
                 commands.Begin();
 
                 profiler.Timestamp(commands, frameIndex, 0);
@@ -387,7 +529,6 @@ internal static class Program
                 commands.ClearRenderTarget(swapChain.CurrentRTV, clearColor);
                 commands.SetViewport(swapChain.Width, swapChain.Height);
 
-                // Scene Pass
                 if (showScene)
                 {
                     commands.SetRenderTarget(swapChain.CurrentRTV, depthBuffer.View);
@@ -410,56 +551,97 @@ internal static class Program
 
                 input.Move(window.TryGetMousePosition(out Vector2 mousePosition, input.HasCapture) ? ToUIPosition(mousePosition) : null);
 
-                ui.Begin(frameIndex, viewportSize);
+
+                slug.Begin(frameIndex, viewportSize);
+                ui.Begin(frameIndex, viewportSize, slug);
 
                 root.Render(ui);
 
+                Vector2 origin = panel.Position;
+                Vector2 typographyOrigin = typographyPanel.Position;
 
+                // Panel Dividers
+                ui.DrawRectangle(origin + new Vector2(24, 418), new Vector2(416, 1), panelBorder);
 
+                ui.DrawRectangle(typographyOrigin + new Vector2(24, 190), new Vector2(640, 1), panelBorder);
+                ui.DrawRectangle(typographyOrigin + new Vector2(24, 326), new Vector2(640, 1), panelBorder);
 
                 ui.End(commands);
 
-
-
-
                 // Slug Text Pass
-                slug.Begin(frameIndex, viewportSize);
 
-                Vector2 origin = panel.Position;
+                // Header
+                slug.DrawText("XULTAIK / GRAPHICS LAB", new(48, 48), 14, hustlePrimary);
+                slug.DrawText("Slug Text Rendering", new(48, 98), 46, textPrimary);
+                slug.DrawText("DirectX 12 / C# / HLSL / GPU vector typography", new(48, 124), 16, textMuted);
 
-                Vector4 textColor = new(0.85f, 0.90f, 0.96f, 1);
+                slug.DrawCenteredText("VECTOR UI", badge.Position, badge.Size, 16, hustlePrimary);
 
-                // Title
-                slug.DrawCenteredText("UI PLAYGROUND", origin - new Vector2(0, 44), new Vector2(panel.Size.X, 36), 24, textColor);
-
-                // Button
-                slug.DrawCenteredText("Reset settings", origin + resetButton.Position, resetButton.Size, 20, Vector4.One);
-
-                // Checkbox
-                slug.DrawText("Show mana", origin + checkBox.Position + new Vector2(44, 23), 16, textColor);
-
-                // Toggle Switch
-                slug.DrawText("Scene 3D", origin + toggleSwitch.Position + new Vector2(86, 23), 16, textColor);
-
-                // Slider
-                slug.DrawText($"Health amount: {MathF.Round(slider.Value * 100)}%", origin + new Vector2(24, 156), 18, textColor);
-
-                // Health Bar
-                slug.DrawText("Health", origin + new Vector2(24, 245), 16, textColor);
-
-                // Mana Bar
-                if (manaBar.IsVisible)
-                    slug.DrawText("Mana", origin + new Vector2(24, 295), 16, textColor);
+                // Controls Panel Header
+                slug.DrawText("Interactive controls", origin + new Vector2(24, 42), 23, textPrimary);
+                slug.DrawText("SDF geometry / Hustle-inspired palette", origin + new Vector2(24, 64), 13, textMuted);
 
 
-                slug.DrawText("KARIO", new(50, 100), 64, new Vector4(1, 0.8f, 0.4f, 1));
-                slug.DrawText("New Game", new(50, 160), 32, Vector4.One);
-                slug.DrawText("Health: 100", new(50, 200), 24, new Vector4(1, 0.2f, 0.2f, 1));
-                slug.DrawText("Version 0.1", new(50, 240), 16, new Vector4(1, 1, 1, 0.5f));
+
+                slug.DrawText("Interactive / Retained Mode UI", origin + new Vector2(24, 446), 14, textMuted);
+
+                // Typography Panel Header
+                slug.DrawText("Typography", typographyOrigin + new Vector2(24, 42), 23, textPrimary);
+                slug.DrawText("Quadratic Bezier outlines / No bitmap atlas", typographyOrigin + new Vector2(24, 65), 13, textMuted);
+
+                // Large Text
+                slug.DrawText("KARIO", typographyOrigin + new Vector2(24, 146), 68, goldColor);
+                slug.DrawText("68 px / Gold", typographyOrigin + new Vector2(24, 170), 14, textMuted);
+
+                slug.DrawText("Vector text", typographyOrigin + new Vector2(350, 135), 38, hustlePrimary);
+                slug.DrawText("38 px / Teal", typographyOrigin + new Vector2(350, 170), 14, textMuted);
+
+                // Rotation Labels
+                slug.DrawText("Z rotation", typographyOrigin + new Vector2(24, 219), 14, textMuted);
+                slug.DrawText("Y rotation / 3D", typographyOrigin + new Vector2(350, 219), 14, textMuted);
+
+                // Rotation Z
+                float rotationZ = -0.22f + MathF.Sin(textTime * 1.2f) * 0.10f;
+
+                Matrix4x4 rotationZWorld = Matrix4x4.CreateRotationZ(rotationZ) * Matrix4x4.CreateTranslation(typographyOrigin.X + 166, typographyOrigin.Y + 265, 0);
+
+                slug.DrawCenteredText("ROTATION Z", new(-140, -35), new(280, 70), 34, textPrimary, rotationZWorld);
+
+                // Rotation Y
+                float rotationY = MathF.Sin(textTime * 1.3f) * 0.85f;
+
+                Matrix4x4 rotationYWorld = Matrix4x4.CreateRotationY(rotationY) * Matrix4x4.CreateTranslation(typographyOrigin.X + 505, typographyOrigin.Y + 265, 0);
+
+                slug.DrawCenteredText("3D TEXT", new(-140, -35), new(280, 70), 44, purpleColor, rotationYWorld);
+
+                // Animation Labels
+                slug.DrawText("Animated size", typographyOrigin + new Vector2(24, 354), 14, textMuted);
+                slug.DrawText("Animated opacity", typographyOrigin + new Vector2(350, 354), 14, textMuted);
+
+                // Animated Font Size
+                float animatedFontSize = 38 + MathF.Sin(textTime * 2) * 14;
+
+                slug.DrawCenteredText("Scale", typographyOrigin + new Vector2(24, 375), new(284, 70), animatedFontSize, textPrimary);
+
+                // Animated Opacity
+                float opacity = 0.65f + MathF.Sin(textTime * 1.8f) * 0.35f;
+                Vector4 fadeColor = new(hustlePrimary.X, hustlePrimary.Y, hustlePrimary.Z, opacity);
+
+                slug.DrawCenteredText("Fade", typographyOrigin + new Vector2(350, 375), new(310, 70), 40, fadeColor);
+
+                // Small Font Example
+                slug.DrawText("12 px / ABC abc 0123456789", typographyOrigin + new Vector2(24, 464), 12, textMuted);
+
+                // Footer
+                slug.DrawText("SDF CONTROLS + SLUG VECTOR TEXT", new(48, 684), 14, textMuted);
+
+                string statusText = animateText ? "F9: Pause text animations" : "F9: Resume text animations";
+
+                float statusWidth = font.MeasureWidth(statusText, 14);
+
+                slug.DrawText(statusText, new(1232 - statusWidth, 684), 14, textMuted);
 
                 slug.End(commands);
-
-
 
                 // End Frame
                 commands.EndRenderTarget(backBuffer);
@@ -479,6 +661,11 @@ internal static class Program
         {
             fence.Flush();
         }
+    }
+
+    private static Vector4 C(byte r, byte g, byte b, byte a = 255)
+    {
+        return new Vector4(r / 255f, g / 255f, b / 255f, a / 255f);
     }
 
     private static void DrawScene(CommandBuffer commands, ReadOnlySpan<Matrix4x4> worlds, Matrix4x4 groundWorld)
