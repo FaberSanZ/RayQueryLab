@@ -13,6 +13,7 @@ struct UIInstance
     float2 ShadowOffset;
     float ShadowBlur;
     float ShadowSpread;
+    float4 ClipRect;
 };
 
 StructuredBuffer<UIInstance> Instances : register(t0);
@@ -48,6 +49,7 @@ struct VSOutput
     nointerpolation float2 ShadowOffset : TEXCOORD6;
     nointerpolation float ShadowBlur : TEXCOORD7;
     nointerpolation float ShadowSpread : TEXCOORD8;
+    nointerpolation float4 ClipRect : TEXCOORD9;
 };
 
 VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
@@ -82,6 +84,7 @@ VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     output.ShadowOffset = instance.ShadowOffset;
     output.ShadowBlur = instance.ShadowBlur;
     output.ShadowSpread = instance.ShadowSpread;
+    output.ClipRect = instance.ClipRect;
 
     return output;
 }
@@ -126,6 +129,9 @@ float4 PSMain(VSOutput input) : SV_Target
 {
     float distance = SDRectangle(input.LocalPosition, input.HalfSize, input.CornerRadius);
     float aa = max(fwidth(distance), 0.0001);
+
+    if (any(input.Position.xy < input.ClipRect.xy) || any(input.Position.xy >= input.ClipRect.zw))
+        discard;
 
     float outerCoverage = saturate(0.5 - distance / aa);
     float innerCoverage = saturate(0.5 - (distance + input.BorderThickness) / aa);
