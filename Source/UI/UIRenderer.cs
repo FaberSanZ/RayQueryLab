@@ -24,6 +24,11 @@ public struct UIInstance
     public float ShadowBlur;
     public float ShadowSpread;
     public Vector4 ClipRect;
+
+    public Vector4 InnerShadowColor;
+    public Vector2 InnerShadowOffset;
+    public float InnerShadowBlur;
+    public float InnerShadowSpread;
 }
 
 public enum UIGradientType : uint
@@ -155,27 +160,27 @@ public sealed class UIRenderer : IDisposable
         DrawRoundedRectangle(position, size, color, 0.0f);
     }
 
-    public void DrawRoundedRectangle(Vector2 position, Vector2 size, Vector4 color, float radius, Vector4 borderColor = default, float borderThickness = 0)
+    public void DrawRoundedRectangle(Vector2 position, Vector2 size, Vector4 color, float radius, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default, UIShadow innerShadow = default)
     {
-        DrawRoundedRectangle(position, size, color, new Vector4(radius), borderColor, borderThickness);
+        DrawRoundedRectangle(position, size, color, new Vector4(radius), borderColor, borderThickness, shadow, innerShadow);
     }
 
-    public void DrawRoundedRectangle(Vector2 position, Vector2 size, Vector4 color, Vector4 cornerRadius, Vector4 borderColor = default, float borderThickness = 0)
+    public void DrawRoundedRectangle(Vector2 position, Vector2 size, Vector4 color, Vector4 cornerRadius, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default, UIShadow innerShadow = default)
     {
-        DrawLinearGradient(position, size, color, color, Vector2.UnitY, cornerRadius, borderColor, borderThickness);
+        DrawLinearGradient(position, size, color, color, Vector2.UnitY, cornerRadius, borderColor, borderThickness, shadow, innerShadow);
     }
 
-    public void DrawLinearGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default)
+    public void DrawLinearGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default, UIShadow innerShadow = default)
     {
-        DrawGradient(position, size, startColor, endColor, direction, UIGradientType.Linear, cornerRadius, borderColor, borderThickness, shadow);
+        DrawGradient(position, size, startColor, endColor, direction, UIGradientType.Linear, cornerRadius, borderColor, borderThickness, shadow, innerShadow);
     }
 
-    public void DrawRadialGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default)
+    public void DrawRadialGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector4 cornerRadius = default, Vector4 borderColor = default, float borderThickness = 0, UIShadow shadow = default, UIShadow innerShadow = default)
     {
-        DrawGradient(position, size, startColor, endColor, Vector2.Zero, UIGradientType.Radial, cornerRadius, borderColor, borderThickness, shadow);
+        DrawGradient(position, size, startColor, endColor, Vector2.Zero, UIGradientType.Radial, cornerRadius, borderColor, borderThickness, shadow, innerShadow);
     }
 
-    private void DrawGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, UIGradientType gradientType, Vector4 cornerRadius, Vector4 borderColor, float borderThickness, UIShadow shadow)
+    private void DrawGradient(Vector2 position, Vector2 size, Vector4 startColor, Vector4 endColor, Vector2 direction, UIGradientType gradientType, Vector4 cornerRadius, Vector4 borderColor, float borderThickness, UIShadow shadow, UIShadow innerShadow)
     {
         if (size.X <= 0 || size.Y <= 0) 
             return;
@@ -201,7 +206,11 @@ public sealed class UIRenderer : IDisposable
             ShadowOffset = shadow.Offset,
             ShadowBlur = MathF.Max(shadow.Blur, 0),
             ShadowSpread = MathF.Max(shadow.Spread, 0),
-            ClipRect = _clipRect
+            ClipRect = _clipRect,
+            InnerShadowColor = innerShadow.Color,
+            InnerShadowOffset = innerShadow.Offset,
+            InnerShadowBlur = MathF.Max(innerShadow.Blur, 0),
+            InnerShadowSpread = MathF.Max(innerShadow.Spread, 0)
         };
     }
 

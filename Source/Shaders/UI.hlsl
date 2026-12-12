@@ -14,6 +14,10 @@ struct UIInstance
     float ShadowBlur;
     float ShadowSpread;
     float4 ClipRect;
+    float4 InnerShadowColor;
+    float2 InnerShadowOffset;
+    float InnerShadowBlur;
+    float InnerShadowSpread;    
 };
 
 StructuredBuffer<UIInstance> Instances : register(t0);
@@ -50,6 +54,10 @@ struct VSOutput
     nointerpolation float ShadowBlur : TEXCOORD7;
     nointerpolation float ShadowSpread : TEXCOORD8;
     nointerpolation float4 ClipRect : TEXCOORD9;
+    nointerpolation float4 InnerShadowColor : COLOR4;
+    nointerpolation float2 InnerShadowOffset : TEXCOORD10;
+    nointerpolation float InnerShadowBlur : TEXCOORD11;
+    nointerpolation float InnerShadowSpread : TEXCOORD12;
 };
 
 VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
@@ -85,6 +93,10 @@ VSOutput VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     output.ShadowBlur = instance.ShadowBlur;
     output.ShadowSpread = instance.ShadowSpread;
     output.ClipRect = instance.ClipRect;
+    output.InnerShadowColor = instance.InnerShadowColor;
+    output.InnerShadowOffset = instance.InnerShadowOffset;
+    output.InnerShadowBlur = instance.InnerShadowBlur;
+    output.InnerShadowSpread = instance.InnerShadowSpread;
 
     return output;
 }
@@ -125,6 +137,17 @@ float4 SoftShadow(VSOutput input)
     return float4(input.ShadowColor.rgb * alpha, alpha);
 }
 
+float InnerShadowCoverage(VSOutput input)
+{
+    float2 position = input.LocalPosition - input.InnerShadowOffset;
+    float distance = SDRectangle(position, input.HalfSize, input.CornerRadius);
+    float softness = max(input.InnerShadowBlur, 0.5);
+
+    distance += input.InnerShadowSpread + input.BorderThickness;
+
+    return smoothstep(-softness, softness, distance);
+}
+
 float4 PSMain(VSOutput input) : SV_Target
 {
     float distance = SDRectangle(input.LocalPosition, input.HalfSize, input.CornerRadius);
@@ -149,6 +172,15 @@ float4 PSMain(VSOutput input) : SV_Target
     float4 endColor = float4(input.GradientColor.rgb * input.GradientColor.a, input.GradientColor.a);
 
     float4 fill = lerp(startColor, endColor, t) * innerCoverage;
+
+    if (input.InnerShadowColor.a > 0.0)
+    {
+        float coverage = InnerShadowCoverage(input);
+        float strength = coverage * saturate(input.InnerShadowColor.a);
+
+        fill.rgb = lerp(fill.rgb, input.InnerShadowColor.rgb * fill.a, strength);
+    }
+
     float4 border = float4(input.BorderColor.rgb * input.BorderColor.a, input.BorderColor.a) * borderCoverage;
 
     float4 shape = fill + border;

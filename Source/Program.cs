@@ -353,6 +353,22 @@ internal static class Program
                 ui.DrawBorder(parentPosition, parentSize, goldLight, 2);
                 ui.DrawBorder(childPosition, childSize, new Vector4(1, 1, 1, 0.65f), 2);
 
+
+
+
+                // Inner Shadow Test
+                UIShadow insetShadow = new(new Vector4(0, 0, 0, 0.85f), new Vector2(0, 10), 12, 3);
+                UIShadow insetGlow = new(new Vector4(0.3f, 0.1f, 1, 0.9f), Vector2.Zero, 18, 4);
+
+                // Normal Button
+                ui.DrawLinearGradient(new(950, 250), new(250, 100), goldLight, goldDark, Vector2.UnitY, new Vector4(16), goldLight, 2, goldShadow);
+
+                // Pressed Button
+                ui.DrawLinearGradient(new(950, 380), new(250, 100), goldLight, goldDark, Vector2.UnitY, new Vector4(16), goldLight, 2, innerShadow: insetShadow);
+
+                // Inner Glow
+                ui.DrawRoundedRectangle(new(950, 510), new(250, 100), purpleDark, 20, purpleLight, 2, innerShadow: insetGlow);
+
                 ui.End(commands);
 
 
