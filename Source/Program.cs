@@ -2,6 +2,7 @@
 using RayQueryLab.Platform;
 using RayQueryLab.UI;
 using RayQueryLab.UI.Controls;
+using RayQueryLab.UI.Fonts;
 using System.Diagnostics;
 using System.Numerics;
 using Vortice.Direct3D12;
@@ -173,7 +174,8 @@ internal static class Program
 
         // UI Renderer
         using var ui = new UIRenderer(graphics.Device, swapChain.Format);
-
+        using var slug = new SlugTestRenderer(graphics.Device, queue, fence, resourceHeap, swapChain.Format);
+        
         // UI Root
         UIContainer root = new()
         {
@@ -383,7 +385,22 @@ internal static class Program
 
                 root.Render(ui);
 
+
+
+
                 ui.End(commands);
+
+
+
+
+                // Slug Vector Rendering Test
+                Matrix4x4 slugProjection = Matrix4x4.CreateOrthographicOffCenter(0, swapChain.Width, swapChain.Height, 0, -4096, 4096);
+
+                float glyphSize = 180 + MathF.Sin(time * 1.5f) * 90;
+
+                Matrix4x4 glyphWorld = Matrix4x4.CreateTranslation(-0.5f, -0.5f, 0) * Matrix4x4.CreateScale(glyphSize, glyphSize, 1) * Matrix4x4.CreateTranslation(205, 360, 0);
+
+                slug.Draw(commands, glyphWorld, slugProjection, new Vector4(0.94f, 0.81f, 0.51f, 1));
 
                 // End Frame
                 commands.EndRenderTarget(backBuffer);

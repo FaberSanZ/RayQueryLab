@@ -21,4 +21,8 @@
 		<None Update="Shaders\**\*.hlsli" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <Folder Include="ThirdParty\Slug\" />
+	</ItemGroup>
+
 </Project>
