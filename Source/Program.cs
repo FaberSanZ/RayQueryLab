@@ -403,7 +403,11 @@ internal static class Program
         root.Add(badge);
 
         // UI Events
-        slider.ValueChanged += value => healthBar.Value = value;
+        slider.ValueChanged += value =>
+        {
+            healthBar.Value = value;
+            healthValueLabel.Text = $"{value * 100:0}%";
+        };
 
         checkBox.CheckedChanged += value =>
         {
