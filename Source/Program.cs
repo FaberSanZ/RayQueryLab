@@ -3,11 +3,11 @@ using RayQueryLab.Platform;
 using RayQueryLab.UI;
 using RayQueryLab.UI.Controls;
 using RayQueryLab.UI.Fonts;
+using RayQueryLab.Geometry;
 using System.Diagnostics;
 using System.Numerics;
 using Vortice.Direct3D12;
 using Vortice.Mathematics;
-
 internal static class Program
 {
     public static void Main()
@@ -80,6 +80,13 @@ internal static class Program
         using PipelineState shadowPipeline = new(graphics.Device, rootSignature, vertexShader, [], swapChain.Format, depthOnly: true);
         using PipelineState rayPipeline = new(graphics.Device, rootSignature, vertexShader, rayQueryShader, swapChain.Format);
 
+        // Terrain Pipeline
+        byte[] terrainVS = ShaderCompiler.Compile("Terrain.hlsl", "VSMain", "vs_6_6");
+        byte[] terrainPS = ShaderCompiler.Compile("Terrain.hlsl", "PSMain", "ps_6_6");
+
+        using PipelineState terrainPipeline = new(graphics.Device, rootSignature, terrainVS, terrainPS, swapChain.Format);
+
+
         // Geometry
         Vertex[] vertices =
         [
@@ -117,6 +124,20 @@ internal static class Program
         using DescriptorHeap resourceHeap = new(graphics.Device, DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, 1024, true);
         using StructuredBuffer<Vertex> vertexBuffer = new(graphics.Device, vertices);
         using StructuredBuffer<uint> indexBuffer = new(graphics.Device, indices);
+
+        // Terrain Geometry
+        var terrain = TerrainMesh.Create(20.0f, 256);
+
+        using StructuredBuffer<Vertex> terrainVertices = new(graphics.Device, terrain.Vertices);
+        using StructuredBuffer<uint> terrainIndices = new(graphics.Device, terrain.Indices);
+
+        const uint terrainDescriptorIndex = 7;
+
+        terrainVertices.CreateSRV(graphics.Device, resourceHeap.GetCpuHandle((int)terrainDescriptorIndex));
+
+        Console.WriteLine($"Terrain: {terrain.Vertices.Length:N0} vertices | {terrain.Indices.Length / 3:N0} triangles");
+
+
         using DepthBuffer depthBuffer = new(graphics.Device, swapChain.Width, swapChain.Height);
         using ShadowMap shadowMap = new(graphics.Device, resourceHeap, 2048);
         using GpuProfiler profiler = new(graphics.Device, queue, SwapChain.BufferCount);
@@ -159,6 +180,11 @@ internal static class Program
         Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3.0f, aspectRatio, 0.1f, sceneSize * 5.0f);
         Matrix4x4 viewProjection = view * projection;
 
+
+        Matrix4x4 terrainView = Matrix4x4.CreateLookAt(new Vector3(15, 14, 17), Vector3.Zero, Vector3.UnitY);
+        Matrix4x4 terrainProjection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3.0f, aspectRatio, 0.1f, 100.0f);
+        Matrix4x4 terrainViewProjection = terrainView * terrainProjection;
+
         Vector3 lightDirection = Vector3.Normalize(new Vector3(-0.5f, 1.0f, 0.4f));
 
         Matrix4x4 lightView = Matrix4x4.CreateLookAt(lightDirection * sceneSize * 1.5f, Vector3.Zero, Vector3.UnitY);
@@ -170,6 +196,7 @@ internal static class Program
         float wireWidth = 1.5f;
 
         bool showScene = false;
+        bool showTerrain = false;
         bool animateText = true;
 
         float textTime = 0;
@@ -190,6 +217,7 @@ internal static class Program
                 case 0x75: renderMode = 5; break;
                 case 0x76: renderMode = 6; break;
                 case 0x77: renderMode = 7; break;
+                case 0x79: showTerrain = !showTerrain; break; // F10
 
                 case 0x78:
                     animateText = !animateText;
@@ -478,17 +506,33 @@ internal static class Program
                 if (animateText)
                     textTime += deltaTime;
 
-                // Update Scene
-                if (showScene)
+                if (showTerrain)
                 {
-                    for (int i = 0; i < worlds.Length; i++)
-                    {
-                        float x = (i % columns - (columns - 1) * 0.5f) * spacing;
-                        float z = (i / columns - (rows - 1) * 0.5f) * spacing;
-                        float rotation = time * (i % 2 == 0 ? 1.0f : -0.7f) + i * 0.13f;
+                    commands.SetRenderTarget(swapChain.CurrentRTV, depthBuffer.View);
+                    commands.ClearDepth(depthBuffer.View);
 
-                        worlds[i] = Matrix4x4.CreateRotationY(rotation) * Matrix4x4.CreateTranslation(x, 0.5f, z);
-                    }
+                    commands.SetPipeline(terrainPipeline, rootSignature);
+                    commands.SetRenderSettings(renderMode, wireWidth, 0, 0);
+
+                    commands.SetGeometry(terrainDescriptorIndex);
+                    commands.SetIndexBuffer(terrainIndices);
+                    commands.SetViewProjection(terrainViewProjection);
+                    commands.SetTransform(Matrix4x4.Identity);
+
+                    commands.DrawIndexed(terrainIndices.Count);
+                }
+                else if (showScene)
+                {
+                    commands.SetRenderTarget(swapChain.CurrentRTV, depthBuffer.View);
+                    commands.ClearDepth(depthBuffer.View);
+
+                    commands.SetPipeline(renderMode == 7 ? rayPipeline : pipeline, rootSignature);
+                    commands.SetRenderSettings(renderMode, wireWidth, ShadowMap.DescriptorIndex, tlas.DescriptorIndex);
+                    commands.SetGeometry(vertexBufferIndex);
+                    commands.SetViewProjection(viewProjection);
+                    commands.SetLightViewProjection(lightViewProjection);
+
+                    DrawScene(commands, worlds, groundWorld);
                 }
 
                 commands.Begin();
@@ -553,7 +597,25 @@ internal static class Program
 
                 Vector2 viewportSize = new(swapChain.Width, swapChain.Height);
 
-                input.Move(window.TryGetMousePosition(out Vector2 mousePosition, input.HasCapture) ? ToUIPosition(mousePosition) : null);
+                if (showTerrain)
+                {
+                    input.Cancel();
+
+                    slug.Begin(frameIndex, viewportSize);
+
+                    slug.DrawText("XULTAIK / TERRAIN LAB", new(32, 35), 14, hustlePrimary);
+                    slug.DrawText("GPU Terrain Deformation", new(32, 76), 36, textPrimary);
+                    slug.DrawText("GPU Pro 360 / Chapter 18", new(32, 102), 16, textMuted);
+
+                    slug.DrawText($"{terrain.Vertices.Length:N0} vertices", new(32, 650), 16, textPrimary);
+                    slug.DrawText($"{terrain.Indices.Length / 3:N0} triangles / 1 terrain draw call", new(32, 674), 16, textPrimary);
+                    slug.DrawText("F1: Shaded | F3: Wireframe | F4: Overlay | F5: Normals | F10: UI Playground", new(32, 698), 14, textMuted);
+
+                    slug.End(commands);
+                }
+
+
+                    input.Move(window.TryGetMousePosition(out Vector2 mousePosition, input.HasCapture) ? ToUIPosition(mousePosition) : null);
 
 
                 slug.Begin(frameIndex, viewportSize);
