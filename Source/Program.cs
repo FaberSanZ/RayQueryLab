@@ -401,6 +401,7 @@ internal static class Program
         UISlider sceneWire = Slider(sceneInspector, new(16, 300), new(288, 28), (sceneWireWidth - 0.5f) / 7.5f);
         sceneWire.ValueChanged += value => { sceneWireWidth = 0.5f + value * 7.5f; sceneWireLabel.Text = $"{sceneWireWidth:F2} px"; };
         Button(sceneInspector, "Reset wire width", new(16, 348), new(288, 36), () => sceneWire.Value = (1.5f - 0.5f) / 7.5f);
+        Button(sceneInspector, "Ray Traced Reflections", new(16, 394), new(288, 36), () => renderMode = 15);
         Label(sceneInspector, "Shadow map and DXR are available", new(16, 402), new(288, 24), 13, textMuted);
         Label(sceneInspector, "only in the original cube scene.", new(16, 426), new(288, 24), 13, textMuted);
         Label(scenePage, "100 cubes / Vertex Pulling / GPU Profiler", new(48, 662), new(850, 32), 15, textMuted);
@@ -501,7 +502,7 @@ internal static class Program
                 profiler.Timestamp(commands, frameIndex, 0);
                 commands.SetResourceHeap(resourceHeap);
 
-                if (drawScene && renderMode == 7 && (animate || !tlasBuilt[frameIndex]))
+                if (drawScene && (renderMode == 7 || renderMode == 15) && (animate || !tlasBuilt[frameIndex]))
                 {
                     tlas.Build(commands, cubeBLAS, groundBLAS, worlds, groundWorld);
                     tlasBuilt[frameIndex] = true;
@@ -551,12 +552,13 @@ internal static class Program
                     commands.SetRenderTarget(swapChain.CurrentRTV, depthBuffer.View);
                     commands.ClearDepth(depthBuffer.View);
                     commands.SetViewport(activeLab == Lab.Scene ? labViewportWidth : swapChain.Width, swapChain.Height);
-                    commands.SetPipeline(renderMode == 7 ? rayPipeline : pipeline, rootSignature);
+                    commands.SetPipeline(renderMode == 7 || renderMode == 15 ? rayPipeline : pipeline, rootSignature);
                     commands.SetRenderSettings(renderMode, sceneWireWidth, ShadowMap.DescriptorIndex, tlas.DescriptorIndex);
                     commands.SetGeometry(vertexBufferIndex);
                     commands.SetIndexBuffer(indexBuffer);
                     commands.SetViewProjection(activeLab == Lab.Scene ? labViewProjection : viewProjection);
                     commands.SetLightViewProjection(lightViewProjection);
+                    commands.SetCameraPosition(cameraPosition);
                     DrawScene(commands, worlds, groundWorld);
                 }
 
