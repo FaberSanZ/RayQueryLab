@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Vortice;
 using Vortice.Direct3D;
 using Vortice.Direct3D12;
 using Vortice.Direct3D12.Debug;
@@ -155,8 +156,6 @@ public sealed class CommandQueue : IDisposable
     }
 }
 
-
-
 public sealed class CommandBuffer : IDisposable
 {
     public ID3D12CommandAllocator Allocator { get; }
@@ -298,7 +297,11 @@ public sealed class CommandBuffer : IDisposable
     }
 
 
-
+    public void SetCameraPosition(Vector3 position)
+    {
+        Vector4 camera = new(position, 1.0f);
+        Handle.SetGraphicsRoot32BitConstants(5, ref camera, 0);
+    }
 
     public void End()
     {
@@ -366,7 +369,6 @@ public sealed class Fence : IDisposable
     }
 }
 
-
 public sealed class DescriptorHeap : IDisposable
 {
     private readonly CpuDescriptorHandle _cpuStart;
@@ -428,7 +430,6 @@ public sealed class DescriptorHeap : IDisposable
         Handle.Dispose();
     }
 }
-
 
 public sealed class SwapChain : IDisposable
 {
@@ -539,7 +540,6 @@ public sealed class FrameContext : IDisposable
     }
 }
 
-
 public sealed class RootSignature : IDisposable
 {
     public ID3D12RootSignature Handle { get; }
@@ -554,10 +554,11 @@ public sealed class RootSignature : IDisposable
             Parameters =
 [
     new RootParameter1(new RootConstants(0, 0, 4), ShaderVisibility.Pixel),
-    new RootParameter1(new RootConstants(1, 0, 1), ShaderVisibility.Vertex),
+    new RootParameter1(new RootConstants(1, 0, 1), ShaderVisibility.All),
     new RootParameter1(new RootConstants(2, 0, 16), ShaderVisibility.Vertex),
     new RootParameter1(new RootConstants(3, 0, 16), ShaderVisibility.Vertex),
-    new RootParameter1(new RootConstants(4, 0, 16), ShaderVisibility.Pixel)
+    new RootParameter1(new RootConstants(4, 0, 16), ShaderVisibility.Pixel),
+    new RootParameter1(new RootConstants(5, 0, 4), ShaderVisibility.Pixel)
 ],
             StaticSamplers = []
         };
@@ -1076,7 +1077,7 @@ public sealed class TopLevelAS : IDisposable
         Console.WriteLine($"TLAS created | Instances: {InstanceCount} | Result: {info.ResultDataMaxSizeInBytes} bytes");
     }
 
-    private static RaytracingInstanceDescription CreateInstance(BottomLevelAS blas, Matrix4x4 world)
+    private static RaytracingInstanceDescription CreateInstance(BottomLevelAS blas, Matrix4x4 world, uint instanceId)
     {
         return new RaytracingInstanceDescription
         {
@@ -1085,6 +1086,7 @@ public sealed class TopLevelAS : IDisposable
                 world.M12, world.M22, world.M32, world.M42,
                 world.M13, world.M23, world.M33, world.M43),
 
+            InstanceID = (UInt24)instanceId,
             InstanceMask = 0xFF,
             Flags = RaytracingInstanceFlags.None,
             AccelerationStructure = blas.GPUAddress
@@ -1097,9 +1099,9 @@ public sealed class TopLevelAS : IDisposable
             throw new ArgumentException("Invalid instance count.");
 
         for (int i = 0; i < worlds.Length; i++)
-            _instanceData[i] = CreateInstance(cube, worlds[i]);
+            _instanceData[i] = CreateInstance(cube, worlds[i], 0);
 
-        _instanceData[worlds.Length] = CreateInstance(ground, groundWorld);
+        _instanceData[worlds.Length] = CreateInstance(ground, groundWorld, 1);
 
         _instances.SetData<RaytracingInstanceDescription>(_instanceData);
 

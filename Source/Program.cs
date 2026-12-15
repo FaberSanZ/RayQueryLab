@@ -1,9 +1,11 @@
-﻿using RayQueryLab.Graphics;
+﻿using RayQueryLab.Animation;
+using RayQueryLab.Geometry;
+using RayQueryLab.Graphics;
+using RayQueryLab.Graphs;
 using RayQueryLab.Platform;
 using RayQueryLab.UI;
 using RayQueryLab.UI.Controls;
 using RayQueryLab.UI.Fonts;
-using RayQueryLab.Geometry;
 using System.Diagnostics;
 using System.Numerics;
 using Vortice.Direct3D12;
@@ -92,6 +94,11 @@ internal static class Program
         using StructuredBuffer<uint> indexBuffer = new(graphics.Device, indices);
         vertexBuffer.CreateSRV(graphics.Device, resourceHeap.GetCpuHandle((int)vertexBufferIndex));
 
+
+        const uint reflectionIndexDescriptor = 20;
+
+        indexBuffer.CreateSRV(graphics.Device, resourceHeap.GetCpuHandle((int)reflectionIndexDescriptor));
+
         var terrain = TerrainMesh.Create(20.0f, 256);
         using StructuredBuffer<Vertex> terrainVertices = new(graphics.Device, terrain.Vertices);
         using StructuredBuffer<uint> terrainIndices = new(graphics.Device, terrain.Indices);
@@ -124,8 +131,9 @@ internal static class Program
         int labViewportWidth = Math.Min(sceneViewportWidth, swapChain.Width);
         float aspectRatio = swapChain.Width / (float)swapChain.Height;
         float labAspectRatio = labViewportWidth / (float)swapChain.Height;
-        Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(sceneSize * 0.8f, sceneSize * 0.8f, sceneSize * 0.95f), new Vector3(0, 0.5f, 0), Vector3.UnitY);
-        Matrix4x4 viewProjection = view * Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3, aspectRatio, 0.1f, sceneSize * 5);
+        Vector3 cameraPosition = new(sceneSize * 0.8f, sceneSize * 0.8f, sceneSize * 0.95f);
+
+        Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, new Vector3(0, 0.5f, 0), Vector3.UnitY); Matrix4x4 viewProjection = view * Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3, aspectRatio, 0.1f, sceneSize * 5);
         Matrix4x4 labViewProjection = view * Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3, labAspectRatio, 0.1f, sceneSize * 5);
         Matrix4x4 terrainProjection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3, labAspectRatio, 0.1f, 100);
         Vector3 lightDirection = Vector3.Normalize(new Vector3(-0.5f, 1, 0.4f));
@@ -239,6 +247,75 @@ internal static class Program
         Label(uiPage, "DirectX 12 / C# / HLSL / GPU vector typography", new(48, 113), new(800, 24), 16, textMuted);
         UIContainer panel = CreatePanel(uiPage, new(48, 156), new(464, 488));
         UIContainer typographyPanel = CreatePanel(uiPage, new(544, 156), new(688, 488));
+
+
+        typographyPanel.IsVisible = false;
+
+        AnimationCurve animationCurve = new(
+            new CurveKey(0.0f, 0.0f),
+            new CurveKey(0.3f, 0.8f),
+            new CurveKey(0.6f, 0.4f),
+            new CurveKey(1.0f, 1.0f)
+        );
+
+        UICurveEditor curveEditor = new(animationCurve)
+        {
+            Position = new Vector2(544, 156),
+            Size = new Vector2(688, 488)
+        };
+
+        uiPage.Add(curveEditor);
+
+
+
+        panel.IsVisible = false;
+        typographyPanel.IsVisible = false;
+        curveEditor.IsVisible = false;
+
+        NodeGraph materialGraph = new();
+
+        GraphNode colorNode = new("Base Color", new Vector2(40, 60));
+        GraphPort colorOutput = colorNode.AddOutput("Color", GraphPortType.Float3);
+
+        GraphNode tintNode = new("Tint", new Vector2(40, 210));
+        GraphPort tintOutput = tintNode.AddOutput("Color", GraphPortType.Float3);
+
+        GraphNode multiplyNode = new("Multiply", new Vector2(340, 110));
+        GraphPort multiplyA = multiplyNode.AddInput("A", GraphPortType.Float3);
+        GraphPort multiplyB = multiplyNode.AddInput("B", GraphPortType.Float3);
+        GraphPort multiplyOutput = multiplyNode.AddOutput("Result", GraphPortType.Float3);
+
+        GraphNode roughnessNode = new("Roughness", new Vector2(340, 300));
+        GraphPort roughnessOutput = roughnessNode.AddOutput("Value", GraphPortType.Float);
+
+        GraphNode materialNode = new("PBR Material", new Vector2(720, 110));
+        GraphPort baseColorInput = materialNode.AddInput("Base Color", GraphPortType.Float3);
+        GraphPort roughnessInput = materialNode.AddInput("Roughness", GraphPortType.Float);
+        materialNode.AddInput("Metallic", GraphPortType.Float);
+        materialNode.AddInput("Normal", GraphPortType.Float3);
+        materialNode.AddInput("Emission", GraphPortType.Float3);
+
+        materialGraph.AddNode(colorNode);
+        materialGraph.AddNode(tintNode);
+        materialGraph.AddNode(multiplyNode);
+        materialGraph.AddNode(roughnessNode);
+        materialGraph.AddNode(materialNode);
+
+        materialGraph.Connect(colorOutput, multiplyA);
+        materialGraph.Connect(tintOutput, multiplyB);
+        materialGraph.Connect(multiplyOutput, baseColorInput);
+        materialGraph.Connect(roughnessOutput, roughnessInput);
+
+        UINodeGraph nodeGraph = new(materialGraph)
+        {
+            Position = new Vector2(48, 156),
+            Size = new Vector2(1184, 488)
+        };
+
+        uiPage.Add(nodeGraph);
+
+
+
         Label(panel, "Interactive controls", new(24, 18), new(416, 30), 23, textPrimary);
         Label(panel, "SDF geometry / Hustle-inspired palette", new(24, 48), new(416, 22), 13, textMuted);
         UIButton resetButton = Button(panel, "Reset settings", new(24, 82), new(416, 42), primary: true);

@@ -26,6 +26,13 @@ cbuffer LightSettings : register(b4)
     row_major float4x4 LightViewProjection;
 };
 
+
+cbuffer ReflectionSettings : register(b5)
+{
+    float3 CameraPosition;
+    float CameraPadding;
+};
+
 struct Vertex
 {
     float3 Position;
@@ -117,19 +124,103 @@ float GetRayQueryVisibility(float3 position, float3 normal, float3 lightDirectio
     return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0f : 1.0f;
 }
 
+
+
+float3 GetEnvironmentColor(float3 direction)
+{
+    float t = saturate(direction.y * 0.5f + 0.5f);
+
+    float3 horizon = float3(0.15f, 0.19f, 0.25f);
+    float3 sky = float3(0.35f, 0.55f, 0.85f);
+
+    return lerp(horizon, sky, t);
+}
+
+float3 TraceReflection(float3 position, float3 normal, float3 direction)
+{
+    RaytracingAccelerationStructure scene = ResourceDescriptorHeap[TLASIndex];
+
+    RayDesc ray;
+    ray.Origin = position + normal * 0.002f;
+    ray.Direction = direction;
+    ray.TMin = 0.001f;
+    ray.TMax = 100.0f;
+
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+
+    query.TraceRayInline(scene, RAY_FLAG_NONE, 0xFF, ray);
+
+    while (query.Proceed()) {}
+
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        return GetEnvironmentColor(direction);
+
+    uint instanceID = query.CommittedInstanceID();
+    uint primitiveID = query.CommittedPrimitiveIndex();
+
+    float2 bary = query.CommittedTriangleBarycentrics();
+    float3 weights = float3(1.0f - bary.x - bary.y, bary.x, bary.y);
+
+    StructuredBuffer<Vertex> vertices = ResourceDescriptorHeap[VertexBufferIndex];
+    StructuredBuffer<uint> indices = ResourceDescriptorHeap[20];
+
+    uint indexOffset = instanceID == 1 ? 36 : 0;
+    uint triangleOffset = indexOffset + primitiveID * 3;
+
+    Vertex v0 = vertices[indices[triangleOffset]];
+    Vertex v1 = vertices[indices[triangleOffset + 1]];
+    Vertex v2 = vertices[indices[triangleOffset + 2]];
+
+    float3 hitColor = v0.Color * weights.x + v1.Color * weights.y + v2.Color * weights.z;
+
+    float3x4 objectToWorld = query.CommittedObjectToWorld3x4();
+
+    float3 p0 = mul(objectToWorld, float4(v0.Position, 1.0f));
+    float3 p1 = mul(objectToWorld, float4(v1.Position, 1.0f));
+    float3 p2 = mul(objectToWorld, float4(v2.Position, 1.0f));
+
+    float3 hitNormal = normalize(cross(p1 - p0, p2 - p0));
+
+    if (dot(hitNormal, direction) > 0.0f)
+        hitNormal = -hitNormal;
+
+    float3 lightDirection = normalize(float3(-0.5f, 1.0f, 0.4f));
+
+    float diffuse = saturate(dot(hitNormal, lightDirection));
+
+    return hitColor * (0.2f + diffuse * 0.8f);
+}
+
 float4 PSRayQuery(VertexOutput input, bool frontFace : SV_IsFrontFace) : SV_Target0
 {
     float3 normal = GetGeometricNormal(input.WorldPosition, frontFace);
+    float3 viewDirection = normalize(CameraPosition - input.WorldPosition);
+
+    if (dot(normal, viewDirection) < 0.0f)
+        normal = -normal;
+
     float3 lightDirection = normalize(float3(-0.5f, 1.0f, 0.4f));
 
-    float ambient = 0.2f;
     float diffuse = saturate(dot(normal, lightDirection));
     float visibility = 1.0f;
 
     if (diffuse > 0.0f)
         visibility = GetRayQueryVisibility(input.WorldPosition, normal, lightDirection);
 
-    float3 litColor = input.Color * (ambient + diffuse * 0.8f * visibility);
+    float3 litColor = input.Color * (0.2f + diffuse * 0.8f * visibility);
+
+    if (RenderMode == 15)
+    {
+        float3 reflectedDirection = reflect(-viewDirection, normal);
+        float3 reflectedColor = TraceReflection(input.WorldPosition, normal, reflectedDirection);
+
+        float NoV = saturate(dot(normal, viewDirection));
+        float fresnel = 0.04f + 0.96f * pow(1.0f - NoV, 5.0f);
+
+        float reflectivity = saturate(0.65f + fresnel * 0.35f);
+
+        litColor = lerp(litColor, reflectedColor, reflectivity);
+    }
 
     return float4(litColor, 1.0f);
 }

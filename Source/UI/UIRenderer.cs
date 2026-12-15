@@ -306,6 +306,56 @@ public sealed class UIRenderer : IDisposable
         renderer.DrawTextInRect(text, position, size, fontSize, color, horizontal, vertical, _world, _clipRect);
     }
 
+
+    public void DrawLine(Vector2 start, Vector2 end, float thickness, Vector4 color)
+    {
+        Vector2 delta = end - start;
+        float length = delta.Length();
+
+        if (length <= 0.00001f || thickness <= 0)
+            return;
+
+        float angle = MathF.Atan2(delta.Y, delta.X);
+        Matrix4x4 transform = Matrix4x4.CreateRotationZ(angle) * Matrix4x4.CreateTranslation(start.X, start.Y, 0);
+
+        PushTransform(transform);
+
+        try
+        {
+            DrawRoundedRectangle(new Vector2(-thickness * 0.5f, -thickness * 0.5f), new Vector2(length + thickness, thickness), color, thickness * 0.5f);
+        }
+        finally
+        {
+            PopTransform();
+        }
+    }
+
+
+    public static Vector2 EvaluateBezier(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float t)
+    {
+        float u = 1.0f - t;
+        float uu = u * u;
+        float tt = t * t;
+
+        return uu * u * p0 + 3 * uu * t * p1 + 3 * u * tt * p2 + tt * t * p3;
+    }
+
+    public void DrawBezier(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float thickness, Vector4 color, int segments = 32)
+    {
+        segments = Math.Clamp(segments, 1, 128);
+
+        Vector2 previous = p0;
+
+        for (int i = 1; i <= segments; i++)
+        {
+            float t = i / (float)segments;
+            Vector2 current = EvaluateBezier(p0, p1, p2, p3, t);
+
+            DrawLine(previous, current, thickness, color);
+
+            previous = current;
+        }
+    }
     public void End(CommandBuffer cmd)
     {
         if (_count == 0) return;
