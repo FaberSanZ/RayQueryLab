@@ -17,7 +17,7 @@ internal static class Program
 
     public static void Main()
     {
-        const int cubeCount = 100;
+        const int cubeCount = 1000;
         const bool animate = true;
         const float spacing = 1.6f;
         const int sceneViewportWidth = 912;
@@ -472,8 +472,13 @@ internal static class Program
                 ID3D12Resource backBuffer = swapChain.CurrentBackBuffer;
                 TopLevelAS tlas = topLevels[frameIndex];
                 float time = (float)timer.Elapsed.TotalSeconds;
+
+                // Delta time is clamped to avoid large jumps when the window is minimized or the debugger is paused.
                 float deltaTime = MathF.Max(time - previousTime, 0);
                 previousTime = time;
+                profiler.UpdateFrameTime(deltaTime);
+
+
                 if (activeLab == Lab.UI && animateText) textTime += deltaTime;
 
                 if (activeLab == Lab.UI)
@@ -562,19 +567,93 @@ internal static class Program
                     DrawScene(commands, worlds, groundWorld);
                 }
 
-                // One shared UI pass. Slug and SDF each begin/end exactly once per frame.
+                profiler.Timestamp(commands, frameIndex, 2);
+
+                // UI Pass
                 commands.SetRenderTarget(swapChain.CurrentRTV);
                 commands.SetViewport(swapChain.Width, swapChain.Height);
+
                 Vector2 viewportSize = new(swapChain.Width, swapChain.Height);
+
                 slug.Begin(frameIndex, viewportSize);
                 ui.Begin(frameIndex, viewportSize, slug);
+
                 root.Render(ui);
+
+                // Performance HUD
+                Vector4 profilerColor = C(238, 244, 250);
+                Vector4 profilerAccent = C(38, 211, 173);
+
+                slug.DrawText($"FPS: {profiler.FPS:F1} | Frame: {profiler.FrameMs:F2} ms | GPU: {profiler.GpuMs:F3} ms", new(32, 22), 14, profilerAccent);
+
+                if (activeLab == Lab.Scene)
+                {
+                    string prepassName = renderMode is 7 or 15 ? "TLAS pass" : renderMode == 6 ? "Shadow pass" : "Prepass";
+
+                    ulong blasBytes = cubeBLAS.ResultSize + groundBLAS.ResultSize;
+                    ulong blasScratch = cubeBLAS.ScratchSize + groundBLAS.ScratchSize;
+
+                    ulong tlasBytes = 0;
+                    ulong tlasScratch = 0;
+                    ulong instanceBytes = 0;
+
+                    foreach (TopLevelAS accelerationStructure in topLevels)
+                    {
+                        tlasBytes += accelerationStructure.ResultSize;
+                        tlasScratch += accelerationStructure.ScratchSize;
+                        instanceBytes += accelerationStructure.InstanceBufferSize;
+                    }
+
+                    uint sceneTriangles = cubeBLAS.TriangleCount * (uint)worlds.Length + groundBLAS.TriangleCount;
+
+                    float hudX = 32;
+                    float hudY = 164;
+                    float lineHeight = 21;
+
+                    slug.DrawText("GPU PERFORMANCE", new(hudX, hudY), 15, profilerAccent);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"{prepassName}: {profiler.PrepassMs:F3} ms", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"Main pass: {profiler.MainMs:F3} ms", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"UI pass: {profiler.UIMs:F3} ms", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight * 2;
+                    slug.DrawText("ACCELERATION STRUCTURES", new(hudX, hudY), 15, profilerAccent);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"BLAS: 2 | {blasBytes / 1024.0:F2} KiB", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"BLAS scratch: {blasScratch / 1024.0:F2} KiB", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"TLAS: {topLevels.Length} | {tlasBytes / 1024.0:F2} KiB", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"TLAS scratch: {tlasScratch / 1024.0:F2} KiB", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"Instance buffers: {instanceBytes / 1024.0:F2} KiB", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"Instances: {tlas.InstanceCount:N0}", new(hudX, hudY), 14, profilerColor);
+
+                    hudY += lineHeight;
+                    slug.DrawText($"Scene triangles: {sceneTriangles:N0}", new(hudX, hudY), 14, profilerColor);
+                }
+
                 ui.End(commands);
                 slug.End(commands);
 
                 commands.EndRenderTarget(backBuffer);
-                profiler.Timestamp(commands, frameIndex, 2);
+
+                profiler.Timestamp(commands, frameIndex, 3);
                 profiler.Resolve(commands, frameIndex, profileMode);
+
                 commands.End();
                 queue.Execute(commands);
                 swapChain.Present(vsync: false);

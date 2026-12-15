@@ -575,8 +575,6 @@ public sealed class RootSignature : IDisposable
     }
 }
 
-
-
 public sealed class PipelineState : IDisposable
 {
     public ID3D12PipelineState Handle { get; }
@@ -616,7 +614,6 @@ public sealed class PipelineState : IDisposable
     }
 }
 
-
 public static class ShaderCompiler
 {
     public static byte[] Compile(string fileName, string entryPoint, string profile)
@@ -645,7 +642,6 @@ public static class ShaderCompiler
         return bytecode;
     }
 }
-
 
 public sealed class StructuredBuffer<T> : IDisposable where T : unmanaged
 {
@@ -698,7 +694,6 @@ public sealed class StructuredBuffer<T> : IDisposable where T : unmanaged
     }
 }
 
-
 public sealed class DepthBuffer : IDisposable
 {
     private readonly DescriptorHeap _heap;
@@ -736,7 +731,6 @@ public sealed class DepthBuffer : IDisposable
         _heap.Dispose();
     }
 }
-
 
 public sealed class ShadowMap : IDisposable
 {
@@ -831,10 +825,9 @@ public sealed class ShadowMap : IDisposable
     }
 }
 
-
 public sealed class GpuProfiler : IDisposable
 {
-    private const int QueriesPerFrame = 3;
+    private const int QueriesPerFrame = 4;
     private const int BytesPerFrame = QueriesPerFrame * sizeof(ulong);
 
     private readonly ID3D12QueryHeap _queryHeap;
@@ -848,10 +841,20 @@ public sealed class GpuProfiler : IDisposable
 
     private uint _reportMode = uint.MaxValue;
     private int _samples;
+    private int _cpuSamples;
 
-    private double _shadowSum;
+    private double _prepassSum;
     private double _mainSum;
+    private double _uiSum;
     private double _totalSum;
+    private double _frameSum;
+
+    public double FPS { get; private set; }
+    public double FrameMs { get; private set; }
+    public double GpuMs { get; private set; }
+    public double PrepassMs { get; private set; }
+    public double MainMs { get; private set; }
+    public double UIMs { get; private set; }
 
     public GpuProfiler(ID3D12Device device, CommandQueue queue, int frameCount)
     {
@@ -862,13 +865,18 @@ public sealed class GpuProfiler : IDisposable
         _modes = new uint[frameCount];
 
         _queryHeap = device.CreateQueryHeap<ID3D12QueryHeap>(new QueryHeapDescription(QueryHeapType.Timestamp, (uint)(frameCount * QueriesPerFrame)));
-
         _readback = device.CreateCommittedResource(HeapType.Readback, ResourceDescription.Buffer((ulong)(frameCount * BytesPerFrame)), ResourceStates.CopyDest);
 
         _queryHeap.Name = "GPU Timestamp Heap";
         _readback.Name = "GPU Timestamp Readback";
+    }
 
-        Console.WriteLine($"GPU Profiler created | Frequency: {_frequency:N0} Hz");
+    public void UpdateFrameTime(double deltaTime)
+    {
+        if (deltaTime <= 0 || !double.IsFinite(deltaTime)) return;
+
+        _frameSum += deltaTime * 1000.0;
+        _cpuSamples++;
     }
 
     public void Timestamp(CommandBuffer commands, int frameIndex, int timestampIndex)
@@ -894,6 +902,12 @@ public sealed class GpuProfiler : IDisposable
         if (_reportMode != activeMode)
         {
             _reportMode = activeMode;
+
+            PrepassMs = 0;
+            MainMs = 0;
+            UIMs = 0;
+            GpuMs = 0;
+
             ResetAverage();
         }
 
@@ -907,22 +921,27 @@ public sealed class GpuProfiler : IDisposable
 
         _readback.GetData<ulong>(timestamps, frameIndex * BytesPerFrame);
 
-        double shadowMs = activeMode is 6 or 7 ? ToMilliseconds(timestamps[0], timestamps[1]) : 0.0;
-        double mainMs = ToMilliseconds(timestamps[1], timestamps[2]);
-        double totalMs = ToMilliseconds(timestamps[0], timestamps[2]);
+        _prepassSum += ToMilliseconds(timestamps[0], timestamps[1]);
+        _mainSum += ToMilliseconds(timestamps[1], timestamps[2]);
+        _uiSum += ToMilliseconds(timestamps[2], timestamps[3]);
+        _totalSum += ToMilliseconds(timestamps[0], timestamps[3]);
 
-        _shadowSum += shadowMs;
-        _mainSum += mainMs;
-        _totalSum += totalMs;
         _samples++;
 
-        if (_reportTimer.ElapsedMilliseconds >= 1000)
-        {
-            string passName = activeMode == 7 ? "TLAS" : "Shadow";
+        if (_reportTimer.ElapsedMilliseconds < 500) return;
 
-            Console.WriteLine($"F{activeMode + 1} | {passName}: {_shadowSum / _samples:F4} ms | Main: {_mainSum / _samples:F4} ms | GPU: {_totalSum / _samples:F4} ms | Samples: {_samples}");
-            ResetAverage();
+        PrepassMs = _prepassSum / _samples;
+        MainMs = _mainSum / _samples;
+        UIMs = _uiSum / _samples;
+        GpuMs = _totalSum / _samples;
+
+        if (_cpuSamples > 0)
+        {
+            FrameMs = _frameSum / _cpuSamples;
+            FPS = 1000.0 / FrameMs;
         }
+
+        ResetAverage();
     }
 
     private double ToMilliseconds(ulong begin, ulong end)
@@ -933,9 +952,13 @@ public sealed class GpuProfiler : IDisposable
     private void ResetAverage()
     {
         _samples = 0;
-        _shadowSum = 0.0;
-        _mainSum = 0.0;
-        _totalSum = 0.0;
+        _cpuSamples = 0;
+
+        _prepassSum = 0;
+        _mainSum = 0;
+        _uiSum = 0;
+        _totalSum = 0;
+        _frameSum = 0;
 
         _reportTimer.Restart();
     }
@@ -947,8 +970,6 @@ public sealed class GpuProfiler : IDisposable
     }
 }
 
-
-
 public sealed class BottomLevelAS : IDisposable
 {
     private readonly ID3D12Resource _scratch;
@@ -956,6 +977,11 @@ public sealed class BottomLevelAS : IDisposable
 
     public ID3D12Resource Handle { get; }
     public ulong GPUAddress => Handle.GPUVirtualAddress;
+
+    public ulong ResultSize => Handle.Description.Width;
+    public ulong ScratchSize => _scratch.Description.Width;
+    public uint TriangleCount { get; }
+
 
     public BottomLevelAS(ID3D12Device5 device, StructuredBuffer<Vertex> vertices, StructuredBuffer<uint> indices, uint vertexCount, uint indexCount, uint startIndex)
     {
@@ -968,6 +994,8 @@ public sealed class BottomLevelAS : IDisposable
             IndexFormat = Format.R32_UInt,
             IndexCount = indexCount
         };
+
+        TriangleCount = indexCount / 3;
 
         RaytracingGeometryDescription geometry = new(triangles, RaytracingGeometryFlags.Opaque);
 
@@ -1015,19 +1043,24 @@ public sealed class BottomLevelAS : IDisposable
     }
 }
 
-
-
 public sealed class TopLevelAS : IDisposable
 {
     private readonly ID3D12Resource _scratch;
     private readonly ID3D12Resource _instances;
     private readonly BuildRaytracingAccelerationStructureInputs _inputs;
 
+    private bool _isBuilt;
+
     public ID3D12Resource Handle { get; }
     public uint DescriptorIndex { get; }
     private readonly RaytracingInstanceDescription[] _instanceData;
 
     public int InstanceCount { get; }
+
+
+    public ulong ResultSize => Handle.Description.Width;
+    public ulong ScratchSize => _scratch.Description.Width;
+    public ulong InstanceBufferSize => _instances.Description.Width;
 
     public TopLevelAS(ID3D12Device5 device, DescriptorHeap resourceHeap, uint descriptorIndex, int instanceCount)
     {
@@ -1044,7 +1077,7 @@ public sealed class TopLevelAS : IDisposable
         _inputs = new BuildRaytracingAccelerationStructureInputs
         {
             Type = RaytracingAccelerationStructureType.TopLevel,
-            Flags = RaytracingAccelerationStructureBuildFlags.None,
+            Flags = RaytracingAccelerationStructureBuildFlags.AllowUpdate,
             Layout = ElementsLayout.Array,
             DescriptorsCount = (uint)InstanceCount,
             InstanceDescriptions = _instances.GPUVirtualAddress
@@ -1055,7 +1088,12 @@ public sealed class TopLevelAS : IDisposable
         if (info.ResultDataMaxSizeInBytes == 0)
             throw new InvalidOperationException("Invalid TLAS size.");
 
-        _scratch = device.CreateCommittedResource(HeapType.Default, ResourceDescription.Buffer(info.ScratchDataSizeInBytes, ResourceFlags.AllowUnorderedAccess), ResourceStates.UnorderedAccess);
+        //_scratch = device.CreateCommittedResource(HeapType.Default, ResourceDescription.Buffer(info.ScratchDataSizeInBytes, ResourceFlags.AllowUnorderedAccess), ResourceStates.UnorderedAccess);
+
+        // Use the maximum of scratch and update scratch sizes to ensure enough space for both build and update operations
+        ulong scratchSize = Math.Max(info.ScratchDataSizeInBytes, info.UpdateScratchDataSizeInBytes);
+        _scratch = device.CreateCommittedResource(HeapType.Default, ResourceDescription.Buffer(scratchSize, ResourceFlags.AllowUnorderedAccess), ResourceStates.UnorderedAccess);
+
 
         Handle = device.CreateCommittedResource(HeapType.Default, ResourceDescription.Buffer(info.ResultDataMaxSizeInBytes, ResourceFlags.AllowUnorderedAccess), ResourceStates.RaytracingAccelerationStructure);
 
@@ -1105,15 +1143,23 @@ public sealed class TopLevelAS : IDisposable
 
         _instances.SetData<RaytracingInstanceDescription>(_instanceData);
 
+        BuildRaytracingAccelerationStructureInputs inputs = _inputs;
+
+        if (_isBuilt)
+            inputs.Flags |= RaytracingAccelerationStructureBuildFlags.PerformUpdate;
+
         BuildRaytracingAccelerationStructureDescription description = new()
         {
-            Inputs = _inputs,
+            Inputs = inputs,
+            SourceAccelerationStructureData = _isBuilt ? Handle.GPUVirtualAddress : 0UL,
             DestinationAccelerationStructureData = Handle.GPUVirtualAddress,
             ScratchAccelerationStructureData = _scratch.GPUVirtualAddress
         };
 
         commands.Handle.BuildRaytracingAccelerationStructure(description);
         commands.Handle.ResourceBarrierUnorderedAccessView(Handle);
+
+        _isBuilt = true;
     }
     public void Dispose()
     {
